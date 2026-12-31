@@ -303,3 +303,54 @@ export async function pushResolvedConflictToDrive(
   await updateDriveFile(token, driveFileId, data);
   return driveFileId;
 }
+
+export interface RestoreDriveResult {
+  found: boolean;
+  driveFileId?: string;
+  data?: AppData;
+}
+
+/**
+ * Authentifie l'utilisateur et recherche sport_pwa_data.json sur Google Drive
+ * pour restaurer un compte existant sur un nouvel appareil sans conflit.
+ * Conserve le token actif en mémoire même si aucune sauvegarde n'est trouvée.
+ */
+export async function restoreFromGoogleDrive(
+  clientId: string,
+  onStage?: (stage: 'auth' | 'searching' | 'downloading') => void
+): Promise<RestoreDriveResult> {
+  if (!navigator.onLine) {
+    throw new Error(
+      'Tu es actuellement hors-ligne. Vérifie ta connexion internet pour restaurer depuis Google Drive.'
+    );
+  }
+
+  onStage?.('auth');
+  let token = await getOrRefreshToken(clientId, true);
+
+  const attempt = async (accessToken: string): Promise<RestoreDriveResult> => {
+    onStage?.('searching');
+    const existing = await findDriveDataFile(accessToken);
+    if (!existing) {
+      return { found: false };
+    }
+    onStage?.('downloading');
+    const remoteData = await downloadDriveFile(accessToken, existing.id);
+    return {
+      found: true,
+      driveFileId: existing.id,
+      data: remoteData,
+    };
+  };
+
+  try {
+    return await attempt(token);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'TOKEN_EXPIRED') {
+      onStage?.('auth');
+      token = await requestDriveToken(clientId);
+      return attempt(token);
+    }
+    throw err;
+  }
+}

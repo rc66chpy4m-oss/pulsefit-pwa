@@ -1,21 +1,31 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Camera,
   Check,
   CheckCircle2,
+  Cloud,
+  CloudDownload,
   Home,
   Info,
+  Loader2,
   Plus,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   VolumeX,
+  X,
 } from 'lucide-react';
+import { getEffectiveGoogleClientId } from '../config';
 import { EXERCISES } from '../data/exercises';
 import { generateAdaptiveProgram } from '../engine/programGenerator';
+import { restoreFromGoogleDrive } from '../services/googleDrive';
+import { parseImportedJson } from '../services/storage';
 import {
+  AppData,
   BenchmarkEntry,
   CardioLevel,
   CustomBenchmark,
@@ -41,6 +51,13 @@ interface OnboardingWizardProps {
   initialProfile: UserProfile;
   initialBenchmark: BenchmarkEntry;
   initialPhotoDate: string | null;
+  isFirstVisit: boolean;
+  googleClientId: string;
+  driveConnectedNoBackup: boolean;
+  onSaveGoogleClientId: (clientId: string) => void;
+  onRestoredFromDrive: (restoredData: AppData, driveFileId: string, usedClientId: string) => void;
+  onDriveConnectedNoBackup: (usedClientId: string) => void;
+  onImportedJson: (importedData: AppData) => void;
   onComplete: (result: {
     profile: UserProfile;
     benchmark: BenchmarkEntry;
@@ -94,6 +111,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   initialProfile,
   initialBenchmark,
   initialPhotoDate,
+  isFirstVisit,
+  googleClientId,
+  driveConnectedNoBackup,
+  onSaveGoogleClientId,
+  onRestoredFromDrive,
+  onDriveConnectedNoBackup,
+  onImportedJson,
   onComplete,
   onCancel,
 }) => {
@@ -106,6 +130,105 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   });
   const [photoDate, setPhotoDate] = useState<string | null>(initialPhotoDate);
   const [generatedProgram, setGeneratedProgram] = useState<WorkoutProgram | null>(null);
+
+  // Direct Google Drive restore / JSON import state (new device bypass)
+  const jsonFileRef = useRef<HTMLInputElement | null>(null);
+  const [restoreStage, setRestoreStage] = useState<'idle' | 'auth' | 'searching' | 'downloading'>('idle');
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [showClientIdModal, setShowClientIdModal] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState(() => getEffectiveGoogleClientId(googleClientId));
+  const [clientIdModalError, setClientIdModalError] = useState<string | null>(null);
+
+  const isRestoring = restoreStage !== 'idle';
+
+  const runGoogleRestore = async (clientIdToUse: string) => {
+    const cleanId = clientIdToUse.trim();
+    if (!cleanId) {
+      setClientIdInput('');
+      setClientIdModalError(null);
+      setShowClientIdModal(true);
+      return;
+    }
+
+    setRestoreError(null);
+    setRestoreStage('auth');
+
+    try {
+      const result = await restoreFromGoogleDrive(cleanId, (stage) => {
+        setRestoreStage(stage);
+      });
+
+      if (result.found && result.data && result.driveFileId) {
+        onRestoredFromDrive(result.data, result.driveFileId, cleanId);
+        return;
+      }
+
+      // Cas B : aucune sauvegarde trouvée sur ce compte Google
+      onDriveConnectedNoBackup(cleanId);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de se connecter à Google Drive pour le moment.';
+      setRestoreError(msg);
+    } finally {
+      setRestoreStage('idle');
+    }
+  };
+
+  const handleGoogleConnectClick = () => {
+    const effectiveId = getEffectiveGoogleClientId(googleClientId);
+    if (!effectiveId) {
+      setClientIdInput('');
+      setClientIdModalError(null);
+      setShowClientIdModal(true);
+      return;
+    }
+    void runGoogleRestore(effectiveId);
+  };
+
+  const handleClientIdSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = clientIdInput.trim();
+    if (!trimmed || !trimmed.includes('.apps.googleusercontent.com')) {
+      setClientIdModalError(
+        'Colle un Google Client ID valide (se terminant par .apps.googleusercontent.com).'
+      );
+      return;
+    }
+    setClientIdModalError(null);
+    onSaveGoogleClientId(trimmed);
+    setShowClientIdModal(false);
+    // Déclenche directement la pop-up OAuth dans le même geste utilisateur (iOS Safari)
+    void runGoogleRestore(trimmed);
+  };
+
+  const handleJsonImportChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { data: parsed, error } = parseImportedJson(text);
+      if (error || !parsed) {
+        setRestoreError(error ?? 'Fichier JSON invalide.');
+        return;
+      }
+      setRestoreError(null);
+      setShowClientIdModal(false);
+      onImportedJson(parsed);
+    } catch {
+      setRestoreError('Impossible de lire ce fichier JSON.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const restoreStatusLabel =
+    restoreStage === 'auth'
+      ? 'Connexion à Google…'
+      : restoreStage === 'downloading'
+      ? 'Téléchargement de ta sauvegarde…'
+      : 'Recherche de ta sauvegarde sur Google Drive…';
 
   // Local state for adding custom exercises
   const [newCustomName, setNewCustomName] = useState('');
@@ -266,7 +389,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             }
             className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 px-6 text-base font-bold text-white shadow-lg shadow-cyan-500/20 active:scale-[0.98]"
           >
-            Découvrir mon tableau de bord
+            {driveConnectedNoBackup
+              ? 'Terminer & sauvegarder sur Google Drive'
+              : 'Découvrir mon tableau de bord'}
             <ArrowRight className="h-5 w-5" />
           </button>
         </div>
@@ -276,10 +401,74 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#0f111a]">
-      {/* Header & progress */}
+      {/* Hidden JSON fallback input */}
+      <input
+        ref={jsonFileRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={handleJsonImportChange}
+      />
+
+      {/* Header & direct Google sign-in + progress */}
       <div className="sticky top-0 z-20 border-b border-slate-800/80 bg-[#0f111a]/95 px-4 pb-3 safe-top backdrop-blur-md">
-        <div className="mx-auto max-w-lg">
-          <div className="mb-2 flex items-center justify-between">
+        <div className="mx-auto max-w-lg space-y-2.5">
+          {isFirstVisit && !driveConnectedNoBackup && (
+            <div className="rounded-2xl border border-slate-700/80 bg-[#161925] p-2.5 shadow-md">
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={isRestoring}
+                  onClick={handleGoogleConnectClick}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 text-sm font-bold text-slate-950 shadow-sm transition active:scale-[0.98] disabled:opacity-75"
+                >
+                  {isRestoring ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                      <span className="truncate">{restoreStatusLabel}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cloud className="h-4 w-4 shrink-0 text-blue-600" />
+                      <span>Déjà un compte ? Se connecter avec Google</span>
+                    </>
+                  )}
+                </button>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] text-slate-400">
+                    Restaure ton profil en 1 clic
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isRestoring}
+                    onClick={() => jsonFileRef.current?.click()}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 disabled:opacity-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Importer un JSON
+                  </button>
+                </div>
+              </div>
+              {restoreError && (
+                <div className="mt-2 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <span>{restoreError}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isFirstVisit && driveConnectedNoBackup && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-100">
+              <CloudDownload className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <p>
+                Aucune sauvegarde trouvée sur ce compte Google. Crée ton profil ci-dessous, il sera
+                automatiquement sauvegardé sur ton Drive à la fin.
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               {step > 1 ? (
                 <button
@@ -1436,6 +1625,81 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               Continuer
               <ArrowRight className="h-5 w-5" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Google Client ID input for new device when DEFAULT_GOOGLE_CLIENT_ID is empty */}
+      {showClientIdModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm"
+          onClick={() => setShowClientIdModal(false)}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-700 bg-[#161925] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
+                  <Cloud className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white">Connexion Google Drive</h2>
+                  <p className="text-xs text-slate-400">Configuration unique sur cet appareil</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClientIdModal(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-800 text-slate-300"
+                aria-label="Fermer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-300">
+              Colle ton <strong className="text-cyan-300">Google Client ID</strong> (OAuth 2.0 Web
+              public, sans secret) pour restaurer ta sauvegarde{' '}
+              <code className="text-slate-200">sport_pwa_data.json</code>. Il sera enregistré dans
+              cet appareil.
+            </p>
+
+            <form onSubmit={handleClientIdSubmit} className="space-y-3">
+              <input
+                type="text"
+                autoFocus
+                value={clientIdInput}
+                onChange={(e) => {
+                  setClientIdInput(e.target.value);
+                  if (clientIdModalError) setClientIdModalError(null);
+                }}
+                placeholder="xxxx.apps.googleusercontent.com"
+                className="min-h-[48px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+              {clientIdModalError && (
+                <p className="text-xs text-rose-400">{clientIdModalError}</p>
+              )}
+              <button
+                type="submit"
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-slate-950 active:scale-[0.98]"
+              >
+                <Cloud className="h-4 w-4 text-blue-600" />
+                Enregistrer et se connecter
+              </button>
+            </form>
+
+            <div className="border-t border-slate-800 pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => jsonFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Pas de Client ID ? Importer un fichier JSON
+              </button>
+            </div>
           </div>
         </div>
       )}

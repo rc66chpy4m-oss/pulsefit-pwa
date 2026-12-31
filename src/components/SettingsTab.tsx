@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Cloud,
   Download,
@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { getEffectiveGoogleClientId } from '../config';
 import { exportDataAsJsonFile, parseImportedJson } from '../services/storage';
 import { AppData, SyncMeta } from '../types';
 
@@ -37,10 +38,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onResetAll,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [clientIdDraft, setClientIdDraft] = useState(data.settings.googleClientId);
+  const [clientIdDraft, setClientIdDraft] = useState(() =>
+    getEffectiveGoogleClientId(data.settings.googleClientId)
+  );
   const [shortcutDraft, setShortcutDraft] = useState(data.settings.appleShortcutName);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    setClientIdDraft(getEffectiveGoogleClientId(data.settings.googleClientId));
+  }, [data.settings.googleClientId]);
 
   const showMsg = (msg: string) => {
     setFeedback(msg);

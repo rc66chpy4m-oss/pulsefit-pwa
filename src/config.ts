@@ -13,6 +13,10 @@ export const SCHEMA_VERSION = 3;
  */
 export const DEFAULT_GOOGLE_CLIENT_ID = '';
 
+export function getEffectiveGoogleClientId(settingsClientId?: string): string {
+  return (settingsClientId ?? '').trim() || DEFAULT_GOOGLE_CLIENT_ID.trim();
+}
+
 export const DRIVE_FILE_NAME = 'sport_pwa_data.json';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DEFAULT_APPLE_SHORTCUT_NAME = 'LogSportSante';

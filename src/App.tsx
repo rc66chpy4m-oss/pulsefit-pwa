@@ -14,10 +14,15 @@ import { ProgramsTab } from './components/ProgramsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { StatsTab } from './components/StatsTab';
 import { TodayTab } from './components/TodayTab';
+import { getEffectiveGoogleClientId } from './config';
 import { generateAdaptiveProgram } from './engine/programGenerator';
 import { applyProgressiveOverload, computeStreakDays } from './engine/progression';
 import { extractHealthImportFromUrl, mergeHealthMetrics } from './services/appleHealth';
-import { pushResolvedConflictToDrive, syncWithGoogleDrive } from './services/googleDrive';
+import {
+  hasValidDriveToken,
+  pushResolvedConflictToDrive,
+  syncWithGoogleDrive,
+} from './services/googleDrive';
 import {
   createDefaultAppData,
   loadAppData,
@@ -53,6 +58,7 @@ export const App: React.FC = () => {
   } | null>(null);
 
   const [conflict, setConflict] = useState<DriveConflict | null>(null);
+  const [driveConnectedNoBackup, setDriveConnectedNoBackup] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -131,9 +137,9 @@ export const App: React.FC = () => {
   }, [data, persistData]);
 
   const performDriveSync = useCallback(
-    async (dataToSync: AppData) => {
-      const clientId = dataToSync.settings.googleClientId;
-      if (!clientId.trim()) {
+    async (dataToSync: AppData, options?: { forceUpload?: boolean }) => {
+      const clientId = getEffectiveGoogleClientId(dataToSync.settings.googleClientId);
+      if (!clientId) {
         notify('Configure ton GOOGLE_CLIENT_ID dans Réglages pour synchroniser.');
         setActiveTab('settings');
         return;
@@ -147,6 +153,7 @@ export const App: React.FC = () => {
       try {
         const result = await syncWithGoogleDrive(dataToSync, clientId, {
           knownFileId: syncMeta.driveFileId,
+          forceUpload: options?.forceUpload,
         });
 
         if (result.status === 'conflict' && result.conflict) {
@@ -192,7 +199,83 @@ export const App: React.FC = () => {
     [notify, syncMeta]
   );
 
-  const handleOnboardingComplete = (res: {
+  const handleSaveGoogleClientId = useCallback(
+    (clientId: string) => {
+      const cleanId = clientId.trim();
+      persistData(
+        {
+          ...data,
+          settings: {
+            ...data.settings,
+            googleClientId: cleanId,
+          },
+        },
+        false
+      );
+    },
+    [data, persistData]
+  );
+
+  const handleRestoredFromDrive = useCallback(
+    (restoredData: AppData, driveFileId: string, usedClientId: string) => {
+      const mergedClientId =
+        usedClientId.trim() ||
+        restoredData.settings.googleClientId.trim() ||
+        getEffectiveGoogleClientId(data.settings.googleClientId);
+
+      const merged: AppData = {
+        ...restoredData,
+        onboardingCompleted: true,
+        settings: {
+          ...restoredData.settings,
+          googleClientId: mergedClientId,
+        },
+      };
+
+      const saved = saveAppData(merged, false);
+      setData(saved);
+      const syncedMeta: SyncMeta = {
+        syncStatus: 'synced',
+        lastSyncedAt: new Date().toISOString(),
+        driveFileId,
+        lastError: null,
+      };
+      setSyncMeta(syncedMeta);
+      saveSyncMeta(syncedMeta);
+      setDriveConnectedNoBackup(false);
+      setConflict(null);
+      setShowOnboarding(false);
+      setActiveTab('today');
+      notify('Profil et historique restaurés depuis Google Drive');
+    },
+    [data.settings.googleClientId, notify]
+  );
+
+  const handleImportedJsonFromOnboarding = useCallback(
+    (importedData: AppData) => {
+      const mergedClientId =
+        importedData.settings.googleClientId.trim() ||
+        getEffectiveGoogleClientId(data.settings.googleClientId);
+
+      const merged: AppData = {
+        ...importedData,
+        onboardingCompleted: true,
+        settings: {
+          ...importedData.settings,
+          googleClientId: mergedClientId,
+        },
+      };
+
+      persistData(merged, true);
+      setDriveConnectedNoBackup(false);
+      setShowOnboarding(false);
+      setActiveTab('today');
+      notify('Sauvegarde JSON restaurée avec succès !');
+    },
+    [data.settings.googleClientId, notify, persistData]
+  );
+
+  const handleOnboardingComplete = async (res: {
     profile: UserProfile;
     benchmark: BenchmarkEntry;
     program: WorkoutProgram;
@@ -210,6 +293,9 @@ export const App: React.FC = () => {
         )
       : [...data.bodyTracking.weightHistory, { date: today, weightKg: res.profile.weightKg }];
 
+    const shouldAutoSyncDrive =
+      !data.onboardingCompleted && (driveConnectedNoBackup || hasValidDriveToken());
+
     const next: AppData = {
       ...data,
       onboardingCompleted: true,
@@ -223,10 +309,16 @@ export const App: React.FC = () => {
       programs: [res.program, ...data.programs.filter((p) => p.id !== res.program.id)],
     };
 
-    persistData(next, true);
+    const saved = persistData(next, true);
+    setDriveConnectedNoBackup(false);
     setShowOnboarding(false);
     setActiveTab('today');
-    notify('Programme personnalisé généré !');
+
+    if (shouldAutoSyncDrive && getEffectiveGoogleClientId(saved.settings.googleClientId)) {
+      await performDriveSync(saved, { forceUpload: true });
+    } else {
+      notify('Programme personnalisé généré !');
+    }
   };
 
   const handleFinishWorkout = async (
@@ -271,6 +363,16 @@ export const App: React.FC = () => {
         initialProfile={data.profile}
         initialBenchmark={latestBm}
         initialPhotoDate={data.bodyTracking.photoBaselineDate}
+        isFirstVisit={!data.onboardingCompleted}
+        googleClientId={getEffectiveGoogleClientId(data.settings.googleClientId)}
+        driveConnectedNoBackup={driveConnectedNoBackup}
+        onSaveGoogleClientId={handleSaveGoogleClientId}
+        onRestoredFromDrive={handleRestoredFromDrive}
+        onDriveConnectedNoBackup={(usedClientId) => {
+          handleSaveGoogleClientId(usedClientId);
+          setDriveConnectedNoBackup(true);
+        }}
+        onImportedJson={handleImportedJsonFromOnboarding}
         onComplete={handleOnboardingComplete}
         onCancel={data.onboardingCompleted ? () => setShowOnboarding(false) : undefined}
       />
@@ -575,7 +677,7 @@ export const App: React.FC = () => {
                   await pushResolvedConflictToDrive(
                     conflict.localData,
                     conflict.driveFileId,
-                    data.settings.googleClientId
+                    getEffectiveGoogleClientId(data.settings.googleClientId)
                   );
                   setConflict(null);
                   const syncedMeta: SyncMeta = {
