@@ -44,6 +44,7 @@ import {
   SetLog,
   WorkoutSession,
 } from '../types';
+import { ExerciseDiagram } from './ExerciseDiagram';
 import { ExerciseTutorialModal } from './ExerciseTutorialModal';
 
 interface ActiveWorkoutProps {
@@ -715,9 +716,16 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
               className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 text-xs font-bold text-cyan-200 active:scale-95"
             >
               <BookOpen className="h-4 w-4" />
-              Tuto
+              Tuto & Détails
             </button>
           </div>
+
+          {/* Aperçu animé compact (pausable d'un tap, n'affecte jamais le timer) */}
+          <ExerciseDiagram
+            exerciseId={currentDef.id}
+            compact
+            className="mb-3.5"
+          />
 
           {/* Sets Tracker Dots */}
           <div className="mb-4 flex flex-wrap gap-2">

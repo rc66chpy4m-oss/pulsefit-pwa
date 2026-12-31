@@ -197,6 +197,90 @@ export type DiagramKey =
   | 'child_pose'
   | 'joint_circles';
 
+export type Vec2 = [number, number];
+
+export type MuscleZone =
+  | 'chest'
+  | 'shoulders'
+  | 'triceps'
+  | 'biceps'
+  | 'upper_back'
+  | 'lats'
+  | 'lower_back'
+  | 'core'
+  | 'obliques'
+  | 'glutes'
+  | 'quads'
+  | 'hamstrings'
+  | 'calves'
+  | 'hips'
+  | 'ankles'
+  | 'wrists';
+
+export type BreathCue = 'inhale' | 'exhale' | 'steady';
+
+export type SceneProp =
+  | 'floor'
+  | 'wall_right'
+  | 'wall_left'
+  | 'wall_back'
+  | 'ledge_right'
+  | 'chair_left'
+  | 'chair_right'
+  | 'table_over'
+  | 'pullup_bar'
+  | 'doorframe'
+  | 'towel_feet'
+  | 'band_hands';
+
+export interface ArticulatedPose {
+  head: Vec2;
+  neck: Vec2;
+  shoulderL: Vec2;
+  shoulderR: Vec2;
+  elbowL: Vec2;
+  elbowR: Vec2;
+  wristL: Vec2;
+  wristR: Vec2;
+  hip: Vec2;
+  kneeL: Vec2;
+  kneeR: Vec2;
+  ankleL: Vec2;
+  ankleR: Vec2;
+}
+
+export interface AnimationPhase {
+  id: string;
+  shortLabel: string;
+  breath: BreathCue;
+  breathLabel: string;
+  durationMs: number;
+  effortIntensity: number; // 0..1
+  pose: ArticulatedPose;
+  arrow?: { from: Vec2; to: Vec2 };
+  guideLine?: [keyof ArticulatedPose, keyof ArticulatedPose, (keyof ArticulatedPose)?];
+}
+
+export type DetailViewKind = 'top_pushup' | 'front_legs' | 'posture_compare' | 'grip_front';
+
+export interface DetailViewSpec {
+  kind: DetailViewKind;
+  variant: string;
+  title: string;
+  goodCue: string;
+  badCue: string;
+  highlightNote: string;
+}
+
+export interface ExerciseAnimationSpec {
+  exerciseId: string;
+  isIsometric: boolean;
+  props: SceneProp[];
+  activeMuscles: MuscleZone[];
+  phases: AnimationPhase[];
+  detailView: DetailViewSpec;
+}
+
 export interface ExerciseDefinition {
   id: string;
   name: string;

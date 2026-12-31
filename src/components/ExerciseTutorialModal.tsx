@@ -1,19 +1,23 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Eye,
+  Pause,
+  Play,
+  Repeat,
   ShieldCheck,
+  Timer,
   Volume2,
   VolumeX,
   Wind,
   X,
-  Timer,
-  Repeat,
 } from 'lucide-react';
 import { CATEGORY_LABELS, getExerciseById } from '../data/exercises';
+import { getExerciseAnimation } from '../data/exerciseAnimations';
 import { ExerciseDefinition } from '../types';
-import { ExerciseDiagram } from './ExerciseDiagram';
+import { DiagramViewMode, ExerciseDiagram } from './ExerciseDiagram';
 
 interface ExerciseTutorialModalProps {
   exercise: ExerciseDefinition | null;
@@ -38,7 +42,24 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
   onReplaceExercise,
   onSelectExercise,
 }) => {
-  if (!exercise) return null;
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [speed, setSpeed] = useState<0.5 | 1>(1);
+  const [viewMode, setViewMode] = useState<DiagramViewMode>('overview');
+  const [activePhaseIndex, setActivePhaseIndex] = useState(0);
+
+  useEffect(() => {
+    setIsPlaying(true);
+    setSpeed(1);
+    setViewMode('overview');
+    setActivePhaseIndex(0);
+  }, [exercise?.id]);
+
+  const anim = useMemo(
+    () => (exercise ? getExerciseAnimation(exercise.id) : null),
+    [exercise]
+  );
+
+  if (!exercise || !anim) return null;
 
   const easier = exercise.easierId ? getExerciseById(exercise.easierId) : undefined;
   const harder = exercise.harderId ? getExerciseById(exercise.harderId) : undefined;
@@ -56,13 +77,19 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
     }
   };
 
+  const handleSelectPhase = (idx: number) => {
+    setViewMode('overview');
+    setActivePhaseIndex(idx);
+    setIsPlaying(false); // Fige exactement sur la posture sélectionnée
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border-t border-slate-700/80 bg-[#161925] px-4 pb-8 pt-3 shadow-2xl"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border-t border-slate-700/80 bg-[#161925] px-4 pb-8 pt-3 shadow-2xl"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -85,12 +112,101 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
           </button>
         </div>
 
-        {/* Diagramme vectoriel SVG */}
-        <ExerciseDiagram diagramKey={exercise.diagramKey} className="mb-4" />
+        {/* Animation SVG articulée multi-plans */}
+        <ExerciseDiagram
+          exerciseId={exercise.id}
+          isPlaying={isPlaying}
+          speed={speed}
+          viewMode={viewMode}
+          activePhaseIndex={activePhaseIndex}
+          onPhaseChange={setActivePhaseIndex}
+          className="mb-2.5"
+        />
+
+        {/* Barre de contrôle interactive */}
+        <div className="mb-4 space-y-2 rounded-2xl border border-slate-800 bg-[#0f111a]/90 p-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('overview');
+                setIsPlaying((p) => !p);
+              }}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-500 px-3 text-xs font-extrabold text-slate-950 active:scale-95"
+            >
+              {isPlaying && viewMode === 'overview' ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" /> Pause
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" /> Lecture
+                </>
+              )}
+            </button>
+
+            <div className="flex overflow-hidden rounded-xl border border-slate-700/80 bg-[#161925]">
+              {([0.5, 1] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSpeed(s)}
+                  className={`min-h-[40px] px-2.5 text-xs font-bold transition ${
+                    speed === s ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400'
+                  }`}
+                >
+                  {s === 0.5 ? '0.5x' : '1x'}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((m) => (m === 'overview' ? 'detail' : 'overview'))
+              }
+              className={`ml-auto flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition active:scale-95 ${
+                viewMode === 'detail'
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                  : 'border-slate-700 bg-[#161925] text-slate-200'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {viewMode === 'detail' ? 'Vue profil' : 'Vue détail & posture'}
+            </button>
+          </div>
+
+          {/* Boutons de plans cliquables synchronisés */}
+          <div
+            className={`grid gap-1.5 ${
+              anim.phases.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'
+            }`}
+          >
+            {anim.phases.map((ph, idx) => {
+              const active = viewMode === 'overview' && activePhaseIndex === idx;
+              return (
+                <button
+                  key={ph.id}
+                  type="button"
+                  onClick={() => handleSelectPhase(idx)}
+                  className={`min-h-[38px] rounded-xl border px-2 py-1 text-[11px] font-bold transition active:scale-95 ${
+                    active
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                      : 'border-slate-800 bg-[#161925] text-slate-400'
+                  }`}
+                >
+                  {idx + 1}. {ph.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Badges */}
         <div className="mb-4 flex flex-wrap gap-2">
-          <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${diff.color}`}>
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${diff.color}`}
+          >
             Niv. {exercise.difficulty}/5 · {diff.label}
           </span>
           <span
@@ -100,11 +216,19 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
                 : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
             }`}
           >
-            {exercise.silent ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {exercise.silent ? (
+              <VolumeX className="h-3.5 w-3.5" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
             {exercise.silent ? 'Silencieux' : 'Impact / Sonore'}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full border border-slate-600/60 bg-slate-800/80 px-2.5 py-1 text-xs text-slate-200">
-            {exercise.isTimed ? <Timer className="h-3.5 w-3.5 text-cyan-400" /> : <Repeat className="h-3.5 w-3.5 text-cyan-400" />}
+            {exercise.isTimed ? (
+              <Timer className="h-3.5 w-3.5 text-cyan-400" />
+            ) : (
+              <Repeat className="h-3.5 w-3.5 text-cyan-400" />
+            )}
             {exercise.isTimed ? 'Temps' : 'Répétitions'}
           </span>
           {exercise.primaryMuscles.map((m) => (
@@ -150,37 +274,76 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
           </div>
         </div>
 
-        {/* Exécution pas à pas */}
+        {/* Exécution pas à pas SYNCHRONISÉE avec l'animation */}
         <div className="mb-4">
-          <h3 className="mb-2 text-sm font-bold text-white">Exécution pas-à-pas</h3>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white">Exécution pas-à-pas</h3>
+            <span className="text-[11px] text-slate-400">Touche une étape pour figer le plan</span>
+          </div>
           <ol className="space-y-2">
-            {exercise.steps.map((step, i) => (
-              <li
-                key={i}
-                className="flex gap-3 rounded-xl border border-slate-800 bg-[#0f111a]/80 p-3 text-sm text-slate-200"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 text-xs font-bold text-cyan-300">
-                  {i + 1}
-                </span>
-                <span className="leading-relaxed">{step}</span>
-              </li>
-            ))}
+            {exercise.steps.map((step, i) => {
+              const phase = anim.phases[i];
+              const isHighlighted = viewMode === 'overview' && activePhaseIndex === i;
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPhase(i)}
+                    className={`flex w-full gap-3 rounded-xl border p-3 text-left text-sm transition ${
+                      isHighlighted
+                        ? 'border-cyan-400/70 bg-cyan-500/15 text-white shadow-sm shadow-cyan-500/10'
+                        : 'border-slate-800 bg-[#0f111a]/80 text-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                        isHighlighted
+                          ? 'bg-cyan-400 text-slate-950'
+                          : 'bg-cyan-500/20 text-cyan-300'
+                      }`}
+                    >
+                      {i + 1}
+                    </span>
+                    <div className="flex-1 space-y-1">
+                      <span className="block leading-relaxed">{step}</span>
+                      {phase && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            phase.breath === 'inhale'
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : phase.breath === 'exhale'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-cyan-500/15 text-cyan-200'
+                          }`}
+                        >
+                          <Wind className="h-2.5 w-2.5" />
+                          {phase.breathLabel}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         </div>
 
-        {/* Erreurs fréquentes */}
+        {/* Erreurs fréquentes (À éviter → Fais plutôt) */}
         <div className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-amber-300">
             <AlertTriangle className="h-4 w-4" /> Erreurs fréquentes à éviter
           </h3>
-          <ul className="space-y-1.5 text-sm text-amber-100/90">
+          <ul className="space-y-2 text-sm text-amber-100/90">
             {exercise.mistakes.map((err, i) => (
-              <li key={i} className="flex gap-2">
+              <li key={i} className="flex gap-2 leading-relaxed">
                 <span className="text-amber-400">•</span>
                 <span>{err}</span>
               </li>
             ))}
           </ul>
+          <p className="mt-2.5 border-t border-amber-500/20 pt-2 text-[11px] text-amber-200/80">
+            Repère clé : {anim.detailView.highlightNote}
+          </p>
         </div>
 
         {/* Substitutions en 1 clic */}

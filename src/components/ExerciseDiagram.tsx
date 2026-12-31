@@ -1,615 +1,724 @@
-import React from 'react';
-import { DiagramKey } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Pause, Play, Wind, X } from 'lucide-react';
+import { getExerciseAnimation } from '../data/exerciseAnimations';
+import {
+  ArticulatedPose,
+  BreathCue,
+  DetailViewSpec,
+  MuscleZone,
+  SceneProp,
+  Vec2,
+} from '../types';
+
+export type DiagramViewMode = 'overview' | 'detail';
 
 interface ExerciseDiagramProps {
-  diagramKey: DiagramKey;
+  exerciseId: string;
   className?: string;
+  compact?: boolean;
+  isPlaying?: boolean;
+  speed?: 0.5 | 1;
+  viewMode?: DiagramViewMode;
+  activePhaseIndex?: number;
+  onPhaseChange?: (index: number) => void;
+  onTogglePlay?: () => void;
 }
 
-const ARROW_DEF = (
-  <defs>
-    <marker id="pf-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
-    </marker>
-    <marker id="pf-arrow-cyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee" />
-    </marker>
-  </defs>
-);
+const JOINT_KEYS: Array<keyof ArticulatedPose> = [
+  'head',
+  'neck',
+  'shoulderL',
+  'shoulderR',
+  'elbowL',
+  'elbowR',
+  'wristL',
+  'wristR',
+  'hip',
+  'kneeL',
+  'kneeR',
+  'ankleL',
+  'ankleR',
+];
 
-const JOINT = (cx: number, cy: number, color = '#22d3ee', r = 3.5) => (
-  <circle cx={cx} cy={cy} r={r} fill={color} />
-);
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
 
-const GHOST = '#475569';
-const ACTIVE = '#22d3ee';
-const ACCENT = '#34d399';
-const FLOOR = '#334155';
-const PROP = '#64748b';
+function easeInOutSine(t: number): number {
+  return -(Math.cos(Math.PI * t) - 1) / 2;
+}
 
-function renderPose(key: DiagramKey): React.ReactNode {
-  switch (key) {
-    case 'pushup':
-      return (
-        <>
-          <line x1="20" y1="145" x2="300" y2="145" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Ghost top position */}
-          <g stroke={GHOST} strokeWidth="5" strokeLinecap="round" strokeDasharray="5 4" fill="none" opacity="0.55">
-            <line x1="78" y1="139" x2="196" y2="96" />
-            <line x1="196" y1="96" x2="210" y2="142" />
-            <circle cx="222" cy="84" r="10" />
-          </g>
-          {/* Active bottom position */}
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="78" y1="140" x2="198" y2="124" />
-            <polyline points="196,124 186,133 210,142" />
-          </g>
-          <circle cx="222" cy="118" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          {JOINT(196, 124, ACCENT, 4)}
-          {JOINT(142, 132, '#38bdf8', 3.5)}
-          {/* Arrow down/up */}
-          <line x1="252" y1="84" x2="252" y2="126" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Coudes à 45° • Corps gainé</text>
-        </>
-      );
-
-    case 'pushup_incline':
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Chair/bench */}
-          <rect x="208" y="96" width="58" height="10" rx="3" fill={PROP} />
-          <line x1="216" y1="106" x2="216" y2="148" stroke={PROP} strokeWidth="5" strokeLinecap="round" />
-          <line x1="258" y1="106" x2="258" y2="148" stroke={PROP} strokeWidth="5" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="82" y1="143" x2="198" y2="82" />
-            <line x1="198" y1="82" x2="220" y2="96" />
-          </g>
-          <circle cx="218" cy="68" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="170" y1="52" x2="195" y2="80" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="155" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Mains sur support stable</text>
-        </>
-      );
-
-    case 'pushup_knee':
-      return (
-        <>
-          <line x1="20" y1="145" x2="300" y2="145" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="90" y1="141" x2="120" y2="141" />
-            <line x1="120" y1="141" x2="196" y2="106" />
-            <polyline points="196,106 184,124 214,142" />
-          </g>
-          <circle cx="218" cy="96" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          {JOINT(120, 141, ACCENT, 4)}
-          <line x1="248" y1="88" x2="248" y2="126" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Ligne genoux → hanches → épaules</text>
-        </>
-      );
-
-    case 'pushup_wall':
-      return (
-        <>
-          <line x1="20" y1="150" x2="240" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <line x1="240" y1="30" x2="240" y2="150" stroke={PROP} strokeWidth="6" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="148" y1="146" x2="188" y2="72" />
-            <polyline points="188,72 212,84 238,76" />
-          </g>
-          <circle cx="198" cy="54" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="176" y1="68" x2="210" y2="68" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="135" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Poussée douce contre le mur</text>
-        </>
-      );
-
-    case 'pushup_pike':
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="92,144 148,54 202,110 218,144" />
-          </g>
-          <circle cx="206" cy="126" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="238" y1="92" x2="238" y2="132" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">V inversé • Tête devant les mains</text>
-        </>
-      );
-
-    case 'pushup_archer':
-      return (
-        <>
-          <line x1="20" y1="145" x2="300" y2="145" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="160" y1="62" x2="160" y2="122" />
-            <line x1="160" y1="80" x2="236" y2="90" />
-            <polyline points="160,80 120,76 108,108" />
-            <line x1="160" y1="122" x2="145" y2="144" />
-            <line x1="160" y1="122" x2="175" y2="144" />
-          </g>
-          <circle cx="152" cy="54" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="140" y1="36" x2="108" y2="36" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">1 bras plie, l’autre reste tendu</text>
-        </>
-      );
-
-    case 'dips':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <rect x="76" y="88" width="52" height="10" rx="3" fill={PROP} />
-          <line x1="84" y1="98" x2="84" y2="150" stroke={PROP} strokeWidth="5" />
-          <line x1="120" y1="98" x2="120" y2="150" stroke={PROP} strokeWidth="5" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="124,88 134,114 148,118 202,118 222,146" />
-          </g>
-          <circle cx="148" cy="64" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="148" y1="74" x2="148" y2="116" stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" />
-          <line x1="250" y1="86" x2="250" y2="126" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="175" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Dos proche chaise • Coudes à 90°</text>
-        </>
-      );
-
-    case 'superman':
-      return (
-        <>
-          <line x1="20" y1="138" x2="300" y2="138" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <path d="M74 102 Q155 148 232 104" />
-          </g>
-          <circle cx="244" cy="96" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="242" y1="98" x2="274" y2="88" stroke={ACTIVE} strokeWidth="5" strokeLinecap="round" />
-          <line x1="68" y1="84" x2="68" y2="108" stroke={ACCENT} strokeWidth="2.5" markerStart="url(#pf-arrow)" />
-          <line x1="274" y1="70" x2="274" y2="94" stroke={ACCENT} strokeWidth="2.5" markerStart="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Léger décollement • Nuque longue</text>
-        </>
-      );
-
-    case 'wyt':
-      return (
-        <>
-          <line x1="20" y1="145" x2="300" y2="145" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Top-down minimalist W Y T icons */}
-          {[
-            { cx: 76, label: 'W', path: 'M52,70 L64,96 L76,78 L88,96 L100,70' },
-            { cx: 160, label: 'Y', path: 'M136,58 L160,88 L184,58 M160,88 L160,118' },
-            { cx: 244, label: 'T', path: 'M214,84 L274,84 M244,84 L244,118' },
-          ].map((item) => (
-            <g key={item.label}>
-              <path d={item.path} stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-              <circle cx={item.cx} cy="64" r="7" fill="#0f111a" stroke={ACCENT} strokeWidth="3" />
-              <text x={item.cx} y="135" textAnchor="middle" fill="#e2e8f0" fontSize="14" fontWeight="700">{item.label}</text>
-            </g>
-          ))}
-          <text x="160" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Vue du dessus • Serre les omoplates</text>
-        </>
-      );
-
-    case 'wall_angel':
-      return (
-        <>
-          <line x1="160" y1="30" x2="160" y2="154" stroke={PROP} strokeWidth="4" strokeDasharray="6 4" opacity="0.5" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="160" y1="68" x2="160" y2="122" />
-            <polyline points="116,58 116,86 160,86 204,86 204,58" />
-            <line x1="160" y1="122" x2="144" y2="152" />
-            <line x1="160" y1="122" x2="176" y2="152" />
-          </g>
-          <circle cx="160" cy="52" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="94" y1="90" x2="94" y2="48" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <line x1="226" y1="90" x2="226" y2="48" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">Dos & lombaires collés au mur</text>
-        </>
-      );
-
-    case 'towel_pull':
-      return (
-        <>
-          <line x1="20" y1="145" x2="300" y2="145" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Seated isometric pull */}
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="112" y1="140" x2="224" y2="140" />
-            <line x1="112" y1="140" x2="100" y2="82" />
-            <polyline points="104,90 132,102 152,98" />
-          </g>
-          <line x1="152" y1="98" x2="224" y2="132" stroke={ACCENT} strokeWidth="3.5" strokeDasharray="4 2" />
-          <circle cx="96" cy="64" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="138" y1="74" x2="96" y2="74" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Dos droit • Tire les coudes en arrière</text>
-        </>
-      );
-
-    case 'table_row':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Table */}
-          <rect x="82" y="64" width="150" height="10" rx="3" fill={PROP} />
-          <line x1="94" y1="74" x2="94" y2="150" stroke={PROP} strokeWidth="5" />
-          <line x1="220" y1="74" x2="220" y2="150" stroke={PROP} strokeWidth="5" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="128" y1="112" x2="238" y2="145" />
-            <polyline points="134,110 144,90 156,74" />
-          </g>
-          <circle cx="116" cy="100" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="168" y1="118" x2="168" y2="82" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Tire la poitrine vers le bord</text>
-        </>
-      );
-
-    case 'pullup':
-      return (
-        <>
-          <line x1="95" y1="36" x2="225" y2="36" stroke={PROP} strokeWidth="7" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="128,38 122,68 144,82" />
-            <polyline points="192,38 198,68 176,82" />
-            <line x1="160" y1="76" x2="160" y2="122" />
-            <line x1="160" y1="122" x2="150" y2="156" />
-            <line x1="160" y1="122" x2="170" y2="156" />
-          </g>
-          <circle cx="160" cy="60" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="234" y1="102" x2="234" y2="54" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="22" textAnchor="middle" fill="#94a3b8" fontSize="11">Menton au-dessus • Descente lente</text>
-        </>
-      );
-
-    case 'squat':
-    case 'squat_jump':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          {/* Ghost standing */}
-          <g stroke={GHOST} strokeWidth="5" strokeDasharray="5 4" strokeLinecap="round" fill="none" opacity="0.45">
-            <line x1="112" y1="60" x2="112" y2="104" />
-            <line x1="112" y1="104" x2="112" y2="148" />
-            <circle cx="112" cy="46" r="10" />
-          </g>
-          {/* Active squat */}
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="168,146 184,114 142,114 162,72" />
-            <line x1="162" y1="78" x2="206" y2="82" />
-          </g>
-          <circle cx="170" cy="56" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          {key === 'squat_jump' ? (
-            <line x1="238" y1="126" x2="238" y2="46" stroke={ACCENT} strokeWidth="3" markerEnd="url(#pf-arrow)" />
-          ) : (
-            <line x1="234" y1="74" x2="234" y2="122" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          )}
-          <text x="160" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">
-            {key === 'squat_jump' ? 'Impulsion explosive • Réception douce' : 'Talons au sol • Cuisses parallèles'}
-          </text>
-        </>
-      );
-
-    case 'lunge':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="104,144 128,144 144,110 188,110 194,146" />
-            <line x1="144" y1="110" x2="146" y2="66" />
-          </g>
-          <circle cx="148" cy="50" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="226" y1="78" x2="226" y2="122" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Deux angles à 90° • Buste droit</text>
-        </>
-      );
-
-    case 'bulgarian_squat':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <rect x="64" y="106" width="44" height="10" rx="3" fill={PROP} />
-          <line x1="72" y1="116" x2="72" y2="150" stroke={PROP} strokeWidth="5" />
-          <line x1="100" y1="116" x2="100" y2="150" stroke={PROP} strokeWidth="5" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="100,106 130,132 146,104 196,104 202,146" />
-            <line x1="146" y1="104" x2="158" y2="62" />
-          </g>
-          <circle cx="164" cy="48" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="175" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Poids sur la jambe avant</text>
-        </>
-      );
-
-    case 'glute_bridge':
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="86,144 176,94 212,144" />
-          </g>
-          <circle cx="72" cy="136" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="158" y1="138" x2="158" y2="104" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Serre les fessiers 2s en haut</text>
-        </>
-      );
-
-    case 'wall_sit':
-      return (
-        <>
-          <line x1="104" y1="32" x2="104" y2="150" stroke={PROP} strokeWidth="6" strokeLinecap="round" />
-          <line x1="104" y1="150" x2="260" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="116,66 116,108 168,108 168,146" />
-          </g>
-          <circle cx="122" cy="48" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="190" y="54" fill={ACCENT} fontSize="12" fontWeight="700">90°</text>
-          <text x="175" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Dos plaqué • Respiration calme</text>
-        </>
-      );
-
-    case 'calf_raise':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="156" y1="58" x2="156" y2="98" />
-            <polyline points="156,98 156,136 172,146" />
-          </g>
-          <circle cx="156" cy="42" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="196" y1="142" x2="196" y2="108" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">Monte haut • Descente 3s</text>
-        </>
-      );
-
-    case 'pistol_squat':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <line x1="224" y1="36" x2="224" y2="150" stroke={PROP} strokeWidth="5" opacity="0.7" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="150,146 168,120 132,126 146,84" />
-            <line x1="132" y1="126" x2="206" y2="122" />
-            <line x1="146" y1="90" x2="222" y2="86" />
-          </g>
-          <circle cx="152" cy="68" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="150" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Assistance légère • Talon ancré</text>
-        </>
-      );
-
-    case 'plank':
-      return (
-        <>
-          <line x1="20" y1="144" x2="300" y2="144" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="76" y1="138" x2="206" y2="110" />
-            <polyline points="206,110 202,138 228,138" />
-          </g>
-          <circle cx="222" cy="96" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="74" y1="126" x2="208" y2="96" stroke={ACCENT} strokeWidth="2" strokeDasharray="5 4" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Alignement parfait • Fessiers serrés</text>
-        </>
-      );
-
-    case 'side_plank':
-      return (
-        <>
-          <line x1="20" y1="146" x2="300" y2="146" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="88" y1="140" x2="206" y2="92" />
-            <line x1="206" y1="92" x2="210" y2="142" />
-            <line x1="206" y1="92" x2="206" y2="52" />
-          </g>
-          <circle cx="224" cy="80" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="150" y1="140" x2="150" y2="118" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="26" textAnchor="middle" fill="#94a3b8" fontSize="11">Hanches hautes • Obliques gainés</text>
-        </>
-      );
-
-    case 'dead_bug':
-      return (
-        <>
-          <line x1="20" y1="140" x2="300" y2="140" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="100" y1="132" x2="190" y2="132" />
-            <polyline points="190,132 192,92 228,92" />
-            <line x1="112" y1="132" x2="112" y2="82" />
-            <line x1="190" y1="132" x2="254" y2="124" />
-          </g>
-          <circle cx="84" cy="126" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="146" y1="112" x2="146" y2="132" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Bas du dos collé au sol</text>
-        </>
-      );
-
-    case 'hollow_body':
-      return (
-        <>
-          <line x1="20" y1="142" x2="300" y2="142" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <path d="M72 96 Q160 158 248 98" stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" fill="none" />
-          <circle cx="96" cy="108" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Forme de banane • Lombaires plaquées</text>
-        </>
-      );
-
-    case 'leg_raise':
-      return (
-        <>
-          <line x1="20" y1="144" x2="300" y2="144" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={GHOST} strokeWidth="5" strokeDasharray="5 4" fill="none" opacity="0.5">
-            <line x1="176" y1="134" x2="246" y2="120" />
-          </g>
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" fill="none">
-            <line x1="94" y1="136" x2="176" y2="136" />
-            <line x1="176" y1="136" x2="184" y2="66" />
-          </g>
-          <circle cx="78" cy="130" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <path d="M236 112 A60 60 0 0 0 198 68" stroke={ACCENT} strokeWidth="2.5" fill="none" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Descente lente sans cambrer</text>
-        </>
-      );
-
-    case 'bird_dog':
-      return (
-        <>
-          <line x1="20" y1="144" x2="300" y2="144" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="116" y1="98" x2="196" y2="98" />
-            <line x1="126" y1="98" x2="126" y2="140" />
-            <line x1="190" y1="98" x2="190" y2="140" />
-            <line x1="196" y1="98" x2="256" y2="92" />
-            <line x1="116" y1="98" x2="58" y2="94" />
-          </g>
-          <circle cx="206" cy="84" r="9" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="56" y1="78" x2="256" y2="78" stroke={ACCENT} strokeWidth="2" strokeDasharray="5 4" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Bras & jambe opposés alignés</text>
-        </>
-      );
-
-    case 'mountain_climber':
-      return (
-        <>
-          <line x1="20" y1="144" x2="300" y2="144" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="126" y1="118" x2="206" y2="92" />
-            <line x1="206" y1="92" x2="206" y2="140" />
-            <polyline points="126,118 164,126 154,140" />
-            <line x1="126" y1="118" x2="72" y2="140" />
-          </g>
-          <circle cx="222" cy="80" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="138" y1="132" x2="178" y2="122" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Bassin bas • Épaules au-dessus des mains</text>
-        </>
-      );
-
-    case 'l_sit':
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="142" y1="74" x2="142" y2="112" />
-            <line x1="142" y1="86" x2="142" y2="144" />
-            <polyline points="142,112 182,112 188,128" />
-          </g>
-          <circle cx="142" cy="58" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Bras verrouillés • Genoux groupés</text>
-        </>
-      );
-
-    case 'burpee_silent':
-    case 'jumping_jack':
-      return (
-        <>
-          <line x1="20" y1="150" x2="300" y2="150" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <line x1="160" y1="64" x2="160" y2="108" />
-            <line x1="160" y1="78" x2="116" y2="46" />
-            <line x1="160" y1="78" x2="204" y2="46" />
-            <line x1="160" y1="108" x2="128" y2="146" />
-            <line x1="160" y1="108" x2="192" y2="146" />
-          </g>
-          <circle cx="160" cy="48" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">
-            {key === 'burpee_silent' ? 'Pas en arrière • Zéro saut' : 'Mouvement fluide et rythmé'}
-          </text>
-        </>
-      );
-
-    case 'cat_cow':
-      return (
-        <>
-          <line x1="20" y1="146" x2="300" y2="146" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <path d="M108 102 Q156 62 204 102" />
-            <line x1="114" y1="104" x2="114" y2="142" />
-            <line x1="198" y1="104" x2="198" y2="142" />
-          </g>
-          <circle cx="218" cy="108" r="9" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <line x1="156" y1="116" x2="156" y2="76" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" markerStart="url(#pf-arrow)" />
-          <text x="160" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Inspire dos creux • Expire dos rond</text>
-        </>
-      );
-
-    case 'stretch_world':
-    case 'hip_flexor_stretch':
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="92,144 134,144 148,110 198,110 206,144" />
-            <line x1="148" y1="110" x2="156" y2="62" />
-            {key === 'stretch_world' ? (
-              <line x1="156" y1="68" x2="192" y2="38" />
-            ) : (
-              <line x1="156" y1="68" x2="156" y2="36" />
-            )}
-          </g>
-          <circle cx="158" cy="52" r="9" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">Ouverture bassin & colonne</text>
-        </>
-      );
-
-    case 'ankle_mobility':
-      return (
-        <>
-          <line x1="20" y1="148" x2="230" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <line x1="230" y1="36" x2="230" y2="148" stroke={PROP} strokeWidth="6" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <polyline points="118,144 152,144 176,108 214,108 202,144" />
-          </g>
-          <line x1="184" y1="90" x2="222" y2="90" stroke={ACCENT} strokeWidth="2.5" markerEnd="url(#pf-arrow)" />
-          <text x="130" y="28" textAnchor="middle" fill="#94a3b8" fontSize="11">Genou au mur • Talon collé</text>
-        </>
-      );
-
-    case 'chest_stretch':
-    case 'open_book':
-    case 'hamstring_stretch':
-    case 'wrist_prep':
-    case 'child_pose':
-    case 'joint_circles':
-    default:
-      return (
-        <>
-          <line x1="20" y1="148" x2="300" y2="148" stroke={FLOOR} strokeWidth="3" strokeLinecap="round" />
-          <g stroke={ACTIVE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            {key === 'child_pose' ? (
-              <>
-                <polyline points="84,142 126,120 176,136 246,142" />
-                <circle cx="192" cy="130" r="9" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-              </>
-            ) : key === 'hamstring_stretch' ? (
-              <>
-                <line x1="106" y1="142" x2="228" y2="142" />
-                <line x1="106" y1="142" x2="148" y2="86" />
-                <circle cx="160" cy="70" r="9" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-              </>
-            ) : (
-              <>
-                <line x1="160" y1="62" x2="160" y2="112" />
-                <circle cx="160" cy="46" r="10" fill="#0f111a" stroke={ACTIVE} strokeWidth="4" />
-                <circle cx="160" cy="84" r="38" stroke={ACCENT} strokeWidth="2.5" strokeDasharray="6 5" fill="none" />
-                <line x1="160" y1="112" x2="142" y2="146" />
-                <line x1="160" y1="112" x2="178" y2="146" />
-              </>
-            )}
-          </g>
-          <text x="160" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11">
-            {key === 'child_pose'
-              ? 'Expire longuement • Relâche le dos'
-              : key === 'hamstring_stretch'
-              ? 'Dos droit • Bascule depuis les hanches'
-              : 'Mouvement ample • Respiration fluide'}
-          </text>
-        </>
-      );
+function interpolatePose(a: ArticulatedPose, b: ArticulatedPose, t: number): ArticulatedPose {
+  const e = easeInOutSine(Math.max(0, Math.min(1, t)));
+  const out = {} as ArticulatedPose;
+  for (const k of JOINT_KEYS) {
+    out[k] = [lerp(a[k][0], b[k][0], e), lerp(a[k][1], b[k][1], e)];
   }
+  return out;
 }
 
-export const ExerciseDiagram: React.FC<ExerciseDiagramProps> = ({ diagramKey, className = '' }) => {
+function midpoint(a: Vec2, b: Vec2): Vec2 {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+function renderProps(propsList: SceneProp[], pose: ArticulatedPose): React.ReactNode {
+  return (
+    <g>
+      {propsList.includes('floor') && (
+        <>
+          <line x1="18" y1="166" x2="322" y2="166" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
+          <line x1="36" y1="173" x2="304" y2="173" stroke="#1e293b" strokeWidth="2" strokeLinecap="round" strokeDasharray="6 8" />
+        </>
+      )}
+      {propsList.includes('wall_right') && (
+        <g>
+          <rect x="262" y="20" width="12" height="146" rx="3" fill="#334155" />
+          <line x1="262" y1="20" x2="262" y2="166" stroke="#64748b" strokeWidth="2" />
+        </g>
+      )}
+      {propsList.includes('wall_left') && (
+        <g>
+          <rect x="86" y="20" width="12" height="146" rx="3" fill="#334155" />
+          <line x1="98" y1="20" x2="98" y2="166" stroke="#64748b" strokeWidth="2" />
+        </g>
+      )}
+      {propsList.includes('wall_back') && (
+        <rect x="116" y="18" width="108" height="148" rx="8" fill="#1e293b" opacity="0.65" stroke="#334155" strokeWidth="2" />
+      )}
+      {propsList.includes('ledge_right') && (
+        <g>
+          <rect x="226" y="102" width="76" height="12" rx="4" fill="#475569" />
+          <rect x="234" y="114" width="60" height="52" rx="2" fill="#1e293b" stroke="#475569" strokeWidth="2" />
+        </g>
+      )}
+      {propsList.includes('chair_left') && (
+        <g>
+          <rect x="52" y="104" width="62" height="11" rx="3" fill="#475569" />
+          <rect x="52" y="54" width="10" height="56" rx="3" fill="#475569" />
+          <line x1="60" y1="115" x2="60" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+          <line x1="106" y1="115" x2="106" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        </g>
+      )}
+      {propsList.includes('chair_right') && (
+        <g>
+          <rect x="226" y="104" width="62" height="11" rx="3" fill="#475569" />
+          <rect x="278" y="54" width="10" height="56" rx="3" fill="#475569" />
+          <line x1="234" y1="115" x2="234" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+          <line x1="280" y1="115" x2="280" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        </g>
+      )}
+      {propsList.includes('table_over') && (
+        <g>
+          <rect x="78" y="58" width="154" height="11" rx="4" fill="#475569" />
+          <line x1="90" y1="69" x2="90" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+          <line x1="220" y1="69" x2="220" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        </g>
+      )}
+      {propsList.includes('pullup_bar') && (
+        <g>
+          <line x1="88" y1="30" x2="252" y2="30" stroke="#64748b" strokeWidth="8" strokeLinecap="round" />
+          <line x1="92" y1="30" x2="92" y2="10" stroke="#475569" strokeWidth="4" />
+          <line x1="248" y1="30" x2="248" y2="10" stroke="#475569" strokeWidth="4" />
+        </g>
+      )}
+      {propsList.includes('doorframe') && (
+        <g>
+          <rect x="198" y="18" width="14" height="148" rx="3" fill="#475569" />
+          <line x1="198" y1="18" x2="256" y2="18" stroke="#475569" strokeWidth="6" />
+        </g>
+      )}
+      {propsList.includes('towel_feet') && (
+        <path
+          d={`M${pose.wristR[0]},${pose.wristR[1]} L${pose.ankleR[0]},${pose.ankleR[1] - 4}`}
+          stroke="#34d399"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray="6 3"
+        />
+      )}
+      {propsList.includes('band_hands') && (
+        <line
+          x1={pose.wristL[0]}
+          y1={pose.wristL[1]}
+          x2={pose.wristR[0]}
+          y2={pose.wristR[1]}
+          stroke="#34d399"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+        />
+      )}
+    </g>
+  );
+}
+
+function renderMuscleGlow(
+  muscles: MuscleZone[],
+  pose: ArticulatedPose,
+  intensity: number
+): React.ReactNode {
+  const alpha = Math.max(0.14, Math.min(0.62, intensity * 0.58));
+  const glowColor = '#22d3ee';
+  const markers: Array<{ key: string; pos: Vec2; r: number }> = [];
+
+  const torsoMid = midpoint(pose.shoulderR, pose.hip);
+  const chestPos = midpoint(pose.neck, torsoMid);
+
+  for (const m of muscles) {
+    switch (m) {
+      case 'chest':
+        markers.push({ key: m, pos: chestPos, r: 16 });
+        break;
+      case 'shoulders':
+        markers.push({ key: m, pos: pose.shoulderR, r: 13 });
+        break;
+      case 'triceps':
+      case 'biceps':
+        markers.push({ key: m, pos: midpoint(pose.shoulderR, pose.elbowR), r: 10 });
+        break;
+      case 'upper_back':
+      case 'lats':
+        markers.push({ key: m, pos: [torsoMid[0] - 2, torsoMid[1] - 6], r: 15 });
+        break;
+      case 'lower_back':
+        markers.push({ key: m, pos: midpoint(torsoMid, pose.hip), r: 13 });
+        break;
+      case 'core':
+      case 'obliques':
+        markers.push({ key: m, pos: torsoMid, r: 15 });
+        break;
+      case 'glutes':
+      case 'hips':
+        markers.push({ key: m, pos: pose.hip, r: 15 });
+        break;
+      case 'quads':
+      case 'hamstrings':
+        markers.push({ key: m, pos: midpoint(pose.hip, pose.kneeR), r: 13 });
+        break;
+      case 'calves':
+        markers.push({ key: m, pos: midpoint(pose.kneeR, pose.ankleR), r: 10 });
+        break;
+      case 'ankles':
+        markers.push({ key: m, pos: pose.ankleR, r: 10 });
+        break;
+      case 'wrists':
+        markers.push({ key: m, pos: pose.wristR, r: 9 });
+        break;
+    }
+  }
+
+  return (
+    <g filter="url(#pf-muscle-blur)">
+      {markers.map((mk) => (
+        <circle
+          key={mk.key}
+          cx={mk.pos[0]}
+          cy={mk.pos[1]}
+          r={mk.r * (0.9 + intensity * 0.2)}
+          fill={glowColor}
+          opacity={alpha}
+        />
+      ))}
+    </g>
+  );
+}
+
+function renderAthleticSilhouette(
+  pose: ArticulatedPose,
+  breatheScale: number,
+  activeMuscles: MuscleZone[],
+  intensity: number
+): React.ReactNode {
+  return (
+    <g>
+      {/* Back (left) limbs slightly dimmed for clean 3D depth */}
+      <g stroke="#334155" strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <line x1={pose.hip[0]} y1={pose.hip[1]} x2={pose.kneeL[0]} y2={pose.kneeL[1]} strokeWidth="11" />
+        <line x1={pose.kneeL[0]} y1={pose.kneeL[1]} x2={pose.ankleL[0]} y2={pose.ankleL[1]} strokeWidth="9" />
+        <line x1={pose.shoulderL[0]} y1={pose.shoulderL[1]} x2={pose.elbowL[0]} y2={pose.elbowL[1]} strokeWidth="9" />
+        <line x1={pose.elbowL[0]} y1={pose.elbowL[1]} x2={pose.wristL[0]} y2={pose.wristL[1]} strokeWidth="7.5" />
+      </g>
+
+      {/* Active muscle heatmap glow */}
+      {renderMuscleGlow(activeMuscles, pose, intensity)}
+
+      {/* Torso athletic capsule */}
+      <line
+        x1={pose.neck[0]}
+        y1={pose.neck[1]}
+        x2={pose.hip[0]}
+        y2={pose.hip[1]}
+        stroke="#0ea5e9"
+        strokeWidth={18 + breatheScale * 2.5}
+        strokeLinecap="round"
+        opacity="0.28"
+      />
+      <line
+        x1={pose.neck[0]}
+        y1={pose.neck[1]}
+        x2={pose.hip[0]}
+        y2={pose.hip[1]}
+        stroke="#e2e8f0"
+        strokeWidth={13 + breatheScale * 1.6}
+        strokeLinecap="round"
+      />
+
+      {/* Front (right) leg */}
+      <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <line x1={pose.hip[0]} y1={pose.hip[1]} x2={pose.kneeR[0]} y2={pose.kneeR[1]} stroke="#22d3ee" strokeWidth="12" />
+        <line x1={pose.kneeR[0]} y1={pose.kneeR[1]} x2={pose.ankleR[0]} y2={pose.ankleR[1]} stroke="#38bdf8" strokeWidth="9.5" />
+        <circle cx={pose.kneeR[0]} cy={pose.kneeR[1]} r="3.2" fill="#0f111a" stroke="#e2e8f0" strokeWidth="1.5" />
+      </g>
+
+      {/* Front (right) arm */}
+      <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <line x1={pose.shoulderR[0]} y1={pose.shoulderR[1]} x2={pose.elbowR[0]} y2={pose.elbowR[1]} stroke="#22d3ee" strokeWidth="9.5" />
+        <line x1={pose.elbowR[0]} y1={pose.elbowR[1]} x2={pose.wristR[0]} y2={pose.wristR[1]} stroke="#7dd3fc" strokeWidth="8" />
+        <circle cx={pose.wristR[0]} cy={pose.wristR[1]} r="3.2" fill="#34d399" />
+      </g>
+
+      {/* Key joint indicators */}
+      <circle cx={pose.shoulderR[0]} cy={pose.shoulderR[1]} r="4" fill="#e2e8f0" />
+      <circle cx={pose.hip[0]} cy={pose.hip[1]} r="4" fill="#38bdf8" />
+
+      {/* Head */}
+      <circle
+        cx={pose.head[0]}
+        cy={pose.head[1]}
+        r="11.5"
+        fill="#0f111a"
+        stroke="#e2e8f0"
+        strokeWidth="3.5"
+      />
+      <circle
+        cx={pose.head[0] + 4}
+        cy={pose.head[1] - 1}
+        r="2"
+        fill="#22d3ee"
+      />
+    </g>
+  );
+}
+
+function renderDetailView(detail: DetailViewSpec): React.ReactNode {
+  const goodBox = (
+    <g>
+      <rect x="14" y="34" width="146" height="122" rx="14" fill="#064e3b" fillOpacity="0.22" stroke="#34d399" strokeOpacity="0.55" strokeWidth="1.8" />
+      <circle cx="30" cy="50" r="8" fill="#34d399" />
+      <path d="M26 50 L29 53 L34 47" stroke="#0f111a" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <text x="44" y="54" fill="#6ee7b7" fontSize="11" fontWeight="700">Bonne posture</text>
+    </g>
+  );
+  const badBox = (
+    <g>
+      <rect x="180" y="34" width="146" height="122" rx="14" fill="#7f1d1d" fillOpacity="0.2" stroke="#fb7185" strokeOpacity="0.5" strokeWidth="1.8" />
+      <circle cx="196" cy="50" r="8" fill="#fb7185" />
+      <path d="M193 47 L199 53 M199 47 L193 53" stroke="#0f111a" strokeWidth="2" strokeLinecap="round" />
+      <text x="210" y="54" fill="#fda4af" fontSize="11" fontWeight="700">À éviter</text>
+    </g>
+  );
+
+  if (detail.kind === 'top_pushup') {
+    const isDiamond = detail.variant === 'diamond';
+    const isArcher = detail.variant === 'archer';
+    const isPike = detail.variant === 'pike';
+    const isWyt = detail.variant === 'wyt_top';
+    const isSnow = detail.variant === 'snow_angel_top';
+
+    if (isWyt) {
+      return (
+        <g>
+          {goodBox}
+          {badBox}
+          {/* Good W Y T top view */}
+          <g stroke="#34d399" strokeWidth="5" strokeLinecap="round" fill="none">
+            <path d="M40 94 L52 114 L62 100 L72 114 L84 94" />
+            <path d="M98 84 L112 104 L126 84 M112 104 L112 126" />
+          </g>
+          <text x="87" y="144" textAnchor="middle" fill="#a7f3d0" fontSize="10">W → Y → T · épaules basses</text>
+          {/* Bad shrugged shoulders */}
+          <g stroke="#fb7185" strokeWidth="5" strokeLinecap="round" fill="none">
+            <path d="M220 92 L253 84 L286 92 M253 84 L253 124" />
+          </g>
+          <circle cx="253" cy="76" r="8" fill="#0f111a" stroke="#fb7185" strokeWidth="3" />
+          <text x="253" y="144" textAnchor="middle" fill="#fecdd3" fontSize="10">Épaules haussées</text>
+        </g>
+      );
+    }
+
+    if (isSnow) {
+      return (
+        <g>
+          {goodBox}
+          {badBox}
+          <path d="M50 78 A44 44 0 0 0 124 78" stroke="#34d399" strokeWidth="2.5" strokeDasharray="4 4" fill="none" />
+          <line x1="87" y1="74" x2="87" y2="128" stroke="#e2e8f0" strokeWidth="10" strokeLinecap="round" />
+          <circle cx="87" cy="74" r="9" fill="#0f111a" stroke="#34d399" strokeWidth="3" />
+          <line x1="87" y1="90" x2="48" y2="112" stroke="#34d399" strokeWidth="6" strokeLinecap="round" />
+          <line x1="87" y1="90" x2="126" y2="112" stroke="#34d399" strokeWidth="6" strokeLinecap="round" />
+          <text x="87" y="146" textAnchor="middle" fill="#a7f3d0" fontSize="10">Arc lent • paumes ciel</text>
+          <line x1="253" y1="74" x2="253" y2="128" stroke="#e2e8f0" strokeWidth="10" strokeLinecap="round" />
+          <line x1="253" y1="90" x2="220" y2="82" stroke="#fb7185" strokeWidth="6" strokeLinecap="round" />
+          <line x1="253" y1="90" x2="286" y2="82" stroke="#fb7185" strokeWidth="6" strokeLinecap="round" />
+          <text x="253" y="146" textAnchor="middle" fill="#fecdd3" fontSize="10">Élan rapide • cou haut</text>
+        </g>
+      );
+    }
+
+    return (
+      <g>
+        {goodBox}
+        {badBox}
+        {/* Good top-down pushup: 45° elbow arrow */}
+        <line x1="87" y1="78" x2="87" y2="128" stroke="#e2e8f0" strokeWidth="12" strokeLinecap="round" />
+        <circle cx="87" cy="70" r="8.5" fill="#0f111a" stroke="#34d399" strokeWidth="3" />
+        {isDiamond ? (
+          <>
+            <polyline points="87,88 64,104 82,102" stroke="#34d399" strokeWidth="6" strokeLinecap="round" fill="none" />
+            <polyline points="87,88 110,104 92,102" stroke="#34d399" strokeWidth="6" strokeLinecap="round" fill="none" />
+            <text x="87" y="146" textAnchor="middle" fill="#a7f3d0" fontSize="10">Mains sous sternum</text>
+          </>
+        ) : isArcher ? (
+          <>
+            <polyline points="87,88 62,104 48,96" stroke="#34d399" strokeWidth="6" strokeLinecap="round" fill="none" />
+            <line x1="87" y1="88" x2="136" y2="90" stroke="#22d3ee" strokeWidth="6" strokeLinecap="round" />
+            <text x="87" y="146" textAnchor="middle" fill="#a7f3d0" fontSize="10">1 plié · 1 tendu</text>
+          </>
+        ) : isPike ? (
+          <>
+            <polygon points="87,70 58,98 116,98" fill="none" stroke="#34d399" strokeWidth="2" strokeDasharray="4 3" />
+            <circle cx="58" cy="98" r="5" fill="#34d399" />
+            <circle cx="116" cy="98" r="5" fill="#34d399" />
+            <text x="87" y="146" textAnchor="middle" fill="#a7f3d0" fontSize="10">Triangle tête devant</text>
+          </>
+        ) : (
+          <>
+            <polyline points="87,88 58,108 48,96" stroke="#34d399" strokeWidth="6" strokeLinecap="round" fill="none" />
+            <polyline points="87,88 116,108 126,96" stroke="#34d399" strokeWidth="6" strokeLinecap="round" fill="none" />
+            <text x="87" y="146" textAnchor="middle" fill="#a7f3d0" fontSize="10">Coudes à 45° (flèche)</text>
+          </>
+        )}
+        {/* Bad top-down pushup: 90° T shape */}
+        <line x1="253" y1="78" x2="253" y2="128" stroke="#e2e8f0" strokeWidth="12" strokeLinecap="round" />
+        <circle cx="253" cy="70" r="8.5" fill="#0f111a" stroke="#fb7185" strokeWidth="3" />
+        <line x1="208" y1="88" x2="298" y2="88" stroke="#fb7185" strokeWidth="6" strokeLinecap="round" />
+        <text x="253" y="146" textAnchor="middle" fill="#fecdd3" fontSize="10">Coudes en T (90°)</text>
+      </g>
+    );
+  }
+
+  if (detail.kind === 'front_legs') {
+    const isSingle = detail.variant === 'single_bridge_level';
+    return (
+      <g>
+        {goodBox}
+        {badBox}
+        {isSingle ? (
+          <>
+            <line x1="48" y1="102" x2="126" y2="102" stroke="#34d399" strokeWidth="5" strokeLinecap="round" />
+            <circle cx="62" cy="102" r="5" fill="#22d3ee" />
+            <circle cx="112" cy="102" r="5" fill="#22d3ee" />
+            <text x="87" y="144" textAnchor="middle" fill="#a7f3d0" fontSize="10">Hanches à plat</text>
+            <line x1="214" y1="90" x2="292" y2="116" stroke="#fb7185" strokeWidth="5" strokeLinecap="round" />
+            <text x="253" y="144" textAnchor="middle" fill="#fecdd3" fontSize="10">Bassin qui bascule</text>
+          </>
+        ) : (
+          <>
+            {/* Good knee alignment */}
+            <line x1="58" y1="78" x2="116" y2="78" stroke="#e2e8f0" strokeWidth="9" strokeLinecap="round" />
+            <polyline points="64,82 54,108 58,132" stroke="#34d399" strokeWidth="7" strokeLinecap="round" fill="none" />
+            <polyline points="110,82 120,108 116,132" stroke="#34d399" strokeWidth="7" strokeLinecap="round" fill="none" />
+            <text x="87" y="148" textAnchor="middle" fill="#a7f3d0" fontSize="10">Axe genoux = orteils</text>
+            {/* Bad knee valgus */}
+            <line x1="224" y1="78" x2="282" y2="78" stroke="#e2e8f0" strokeWidth="9" strokeLinecap="round" />
+            <polyline points="230,82 246,108 224,132" stroke="#fb7185" strokeWidth="7" strokeLinecap="round" fill="none" />
+            <polyline points="276,82 260,108 282,132" stroke="#fb7185" strokeWidth="7" strokeLinecap="round" fill="none" />
+            <text x="253" y="148" textAnchor="middle" fill="#fecdd3" fontSize="10">Genoux qui rentrent</text>
+          </>
+        )}
+      </g>
+    );
+  }
+
+  if (detail.kind === 'grip_front') {
+    const isChin = detail.variant === 'chinup_supinated';
+    return (
+      <g>
+        {goodBox}
+        {badBox}
+        <line x1="34" y1="78" x2="140" y2="78" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        <circle cx={isChin ? 68 : 54} cy="78" r="7" fill="#34d399" />
+        <circle cx={isChin ? 106 : 120} cy="78" r="7" fill="#34d399" />
+        <line x1={isChin ? 68 : 54} y1="85" x2="72" y2="122" stroke="#22d3ee" strokeWidth="5.5" strokeLinecap="round" />
+        <line x1={isChin ? 106 : 120} y1="85" x2="102" y2="122" stroke="#22d3ee" strokeWidth="5.5" strokeLinecap="round" />
+        <text x="87" y="144" textAnchor="middle" fill="#a7f3d0" fontSize="10">
+          {isChin ? 'Paumes face · largeur épaules' : 'Prise stable · épaules basses'}
+        </text>
+        <line x1="200" y1="78" x2="306" y2="78" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        <circle cx="238" cy="78" r="7" fill="#fb7185" />
+        <circle cx="268" cy="78" r="7" fill="#fb7185" />
+        <path d="M232 102 Q253 128 274 102" stroke="#fb7185" strokeWidth="4" fill="none" strokeDasharray="4 3" />
+        <text x="253" y="144" textAnchor="middle" fill="#fecdd3" fontSize="10">Élan / épaules haussées</text>
+      </g>
+    );
+  }
+
+  // Default: posture_compare (straight spine vs arched/rounded spine)
+  return (
+    <g>
+      {goodBox}
+      {badBox}
+      {/* Good straight line */}
+      <line x1="40" y1="112" x2="132" y2="92" stroke="#34d399" strokeWidth="8" strokeLinecap="round" />
+      <line x1="36" y1="112" x2="138" y2="88" stroke="#a7f3d0" strokeWidth="2" strokeDasharray="4 4" />
+      <circle cx="136" cy="86" r="8" fill="#0f111a" stroke="#34d399" strokeWidth="3" />
+      <text x="87" y="144" textAnchor="middle" fill="#a7f3d0" fontSize="10">Colonne neutre alignée</text>
+      {/* Bad sagging/arched spine */}
+      <path d="M208 98 Q253 132 298 92" stroke="#fb7185" strokeWidth="8" strokeLinecap="round" fill="none" />
+      <circle cx="302" cy="86" r="8" fill="#0f111a" stroke="#fb7185" strokeWidth="3" />
+      <text x="253" y="144" textAnchor="middle" fill="#fecdd3" fontSize="10">Dos creusé / arrondi</text>
+    </g>
+  );
+}
+
+const BREATH_STYLES: Record<BreathCue, { bg: string; text: string; border: string }> = {
+  inhale: { bg: 'bg-sky-500/20', text: 'text-sky-200', border: 'border-sky-400/40' },
+  exhale: { bg: 'bg-emerald-500/20', text: 'text-emerald-200', border: 'border-emerald-400/40' },
+  steady: { bg: 'bg-cyan-500/15', text: 'text-cyan-200', border: 'border-cyan-400/35' },
+};
+
+export const ExerciseDiagram: React.FC<ExerciseDiagramProps> = ({
+  exerciseId,
+  className = '',
+  compact = false,
+  isPlaying: controlledPlaying,
+  speed = 1,
+  viewMode: controlledViewMode,
+  activePhaseIndex: controlledPhaseIdx,
+  onPhaseChange,
+  onTogglePlay,
+}) => {
+  const anim = useMemo(() => getExerciseAnimation(exerciseId), [exerciseId]);
+  const [localPlaying, setLocalPlaying] = useState(true);
+  const [localPhaseIdx, setLocalPhaseIdx] = useState(0);
+  const [interpT, setInterpT] = useState(0);
+  const [breatheWave, setBreatheWave] = useState(0);
+
+  const isPlaying = controlledPlaying ?? localPlaying;
+  const viewMode: DiagramViewMode = controlledViewMode ?? 'overview';
+  const currentPhaseIdx =
+    controlledPhaseIdx !== undefined ? controlledPhaseIdx : localPhaseIdx;
+
+  // Reset internal phase when exercise changes
+  useEffect(() => {
+    setLocalPhaseIdx(0);
+    setInterpT(0);
+    onPhaseChange?.(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exerciseId]);
+
+  const phaseRef = useRef(currentPhaseIdx);
+  const elapsedRef = useRef(0);
+  const lastTsRef = useRef<number | null>(null);
+  const breathElapsedRef = useRef(0);
+
+  useEffect(() => {
+    phaseRef.current = currentPhaseIdx;
+    if (!isPlaying) {
+      setInterpT(0);
+      elapsedRef.current = 0;
+      lastTsRef.current = null;
+    }
+  }, [currentPhaseIdx, isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying || viewMode !== 'overview') {
+      lastTsRef.current = null;
+      return;
+    }
+
+    let rafId = 0;
+    const phases = anim.phases;
+    const count = phases.length;
+
+    const tick = (ts: number) => {
+      if (document.visibilityState !== 'visible') {
+        lastTsRef.current = null;
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      if (lastTsRef.current === null) {
+        lastTsRef.current = ts;
+      }
+      const rawDt = Math.min(80, ts - lastTsRef.current);
+      lastTsRef.current = ts;
+      const dt = rawDt * speed;
+
+      breathElapsedRef.current += rawDt;
+      setBreatheWave(Math.sin(breathElapsedRef.current / 650) * 0.5 + 0.5);
+
+      const curIdx = phaseRef.current % count;
+      const dur = Math.max(350, phases[curIdx].durationMs);
+      elapsedRef.current += dt;
+
+      if (elapsedRef.current >= dur) {
+        elapsedRef.current = elapsedRef.current - dur;
+        const nextIdx = (curIdx + 1) % count;
+        phaseRef.current = nextIdx;
+        setLocalPhaseIdx(nextIdx);
+        onPhaseChange?.(nextIdx);
+        setInterpT(0);
+      } else {
+        setInterpT(elapsedRef.current / dur);
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      lastTsRef.current = null;
+    };
+  }, [anim, isPlaying, speed, viewMode, onPhaseChange]);
+
+  const safePhaseIdx = currentPhaseIdx % anim.phases.length;
+  const nextPhaseIdx = (safePhaseIdx + 1) % anim.phases.length;
+  const phase = anim.phases[safePhaseIdx];
+  const nextPhase = anim.phases[nextPhaseIdx];
+
+  const livePose = useMemo(
+    () => (isPlaying ? interpolatePose(phase.pose, nextPhase.pose, interpT) : phase.pose),
+    [isPlaying, phase.pose, nextPhase.pose, interpT]
+  );
+
+  const liveEffort = isPlaying
+    ? lerp(phase.effortIntensity, nextPhase.effortIntensity, easeInOutSine(interpT))
+    : phase.effortIntensity;
+
+  const breathStyle = BREATH_STYLES[phase.breath];
+
+  const handleCompactTap = () => {
+    if (!compact) return;
+    if (onTogglePlay) onTogglePlay();
+    else setLocalPlaying((v) => !v);
+  };
+
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border border-slate-700/60 bg-[#0b0e17] p-2 ${className}`}
+      onClick={compact ? handleCompactTap : undefined}
+      role={compact ? 'button' : undefined}
+      tabIndex={compact ? 0 : undefined}
+      aria-label={compact ? (isPlaying ? 'Mettre en pause l’animation' : 'Lire l’animation') : undefined}
+      className={`relative overflow-hidden rounded-2xl border border-slate-700/70 bg-gradient-to-b from-[#0b101d] to-[#0f1422] ${
+        compact ? 'cursor-pointer active:scale-[0.99]' : ''
+      } ${className}`}
     >
+      {/* Top overlay badges */}
+      <div className="pointer-events-none absolute inset-x-2.5 top-2 z-10 flex items-center justify-between gap-2">
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold backdrop-blur-sm ${breathStyle.bg} ${breathStyle.text} ${breathStyle.border}`}
+        >
+          <Wind className="h-3 w-3" />
+          {viewMode === 'detail' ? anim.detailView.title : phase.breathLabel}
+        </span>
+        {viewMode === 'overview' && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-slate-300 backdrop-blur-sm">
+            {compact ? (
+              isPlaying ? (
+                <Pause className="h-2.5 w-2.5 text-cyan-400" />
+              ) : (
+                <Play className="h-2.5 w-2.5 text-amber-300" />
+              )
+            ) : null}
+            {safePhaseIdx + 1}/{anim.phases.length} · {phase.shortLabel}
+          </span>
+        )}
+      </div>
+
       <svg
-        viewBox="0 0 320 170"
-        className="h-auto w-full"
+        viewBox="0 0 340 190"
+        className={`h-auto w-full ${compact ? 'max-h-[156px]' : 'max-h-[240px]'}`}
         role="img"
-        aria-label="Schéma de posture de l'exercice"
+        aria-label={`Animation biomécanique — ${phase.shortLabel}`}
       >
-        {ARROW_DEF}
-        {renderPose(diagramKey)}
+        <defs>
+          <filter id="pf-muscle-blur" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="6" />
+          </filter>
+          <marker
+            id="pf-traj-arrow"
+            viewBox="0 0 10 10"
+            refX="7"
+            refY="5"
+            markerWidth="5.5"
+            markerHeight="5.5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+          </marker>
+        </defs>
+
+        {viewMode === 'overview' ? (
+          <>
+            {renderProps(anim.props, livePose)}
+
+            {/* Alignment guide line */}
+            {phase.guideLine && (
+              <polyline
+                points={phase.guideLine
+                  .filter((k): k is keyof ArticulatedPose => Boolean(k))
+                  .map((k) => `${livePose[k][0]},${livePose[k][1]}`)
+                  .join(' ')}
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="1.8"
+                strokeDasharray="5 4"
+                opacity="0.72"
+              />
+            )}
+
+            {/* Athletic silhouette + muscle glow */}
+            {renderAthleticSilhouette(
+              livePose,
+              anim.isIsometric ? breatheWave : 0.15,
+              anim.activeMuscles,
+              liveEffort
+            )}
+
+            {/* Dynamic trajectory arrow */}
+            {phase.arrow && (
+              <line
+                x1={phase.arrow.from[0]}
+                y1={phase.arrow.from[1]}
+                x2={phase.arrow.to[0]}
+                y2={phase.arrow.to[1]}
+                stroke="#34d399"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                markerEnd="url(#pf-traj-arrow)"
+                opacity="0.9"
+              />
+            )}
+          </>
+        ) : (
+          renderDetailView(anim.detailView)
+        )}
       </svg>
+
+      {/* Bottom micro caption in detail mode */}
+      {viewMode === 'detail' && !compact && (
+        <div className="space-y-1.5 border-t border-slate-800/80 bg-[#0b0f1b]/95 px-3 py-2.5 text-[11px]">
+          <div className="flex items-start gap-1.5 text-emerald-200">
+            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span>{anim.detailView.goodCue}</span>
+          </div>
+          <div className="flex items-start gap-1.5 text-rose-200">
+            <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <span>{anim.detailView.badCue}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
