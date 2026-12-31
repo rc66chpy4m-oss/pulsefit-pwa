@@ -272,13 +272,103 @@ export interface DetailViewSpec {
   highlightNote: string;
 }
 
+export type CameraAngle = 'side' | 'front' | 'top_or_3q' | 'good_vs_bad';
+export type ThirdAngleMode = 'top' | 'three_quarter';
+
+export type FaultAnimType =
+  | 'sagging_hips'
+  | 'elbows_flared_90'
+  | 'knee_valgus'
+  | 'shrugged_shoulders'
+  | 'rounded_back'
+  | 'overarch_lower_back'
+  | 'head_craning'
+  | 'hip_drop'
+  | 'heel_lift'
+  | 'wrist_collapse';
+
+export type FrontAnimVariant =
+  | 'pushup_std'
+  | 'pushup_diamond'
+  | 'pushup_archer'
+  | 'pushup_wall'
+  | 'pushup_pike'
+  | 'pushup_knuckle'
+  | 'dips'
+  | 'pullup_wide'
+  | 'chinup_narrow'
+  | 'table_row'
+  | 'towel_row'
+  | 'band_pull'
+  | 'wall_angel'
+  | 'wyt_prone'
+  | 'snow_angel'
+  | 'superman'
+  | 'squat'
+  | 'lunge'
+  | 'bulgarian'
+  | 'pistol'
+  | 'bridge_2'
+  | 'bridge_1'
+  | 'wall_sit'
+  | 'calf'
+  | 'plank'
+  | 'side_plank'
+  | 'dead_bug'
+  | 'hollow'
+  | 'leg_raise'
+  | 'bird_dog'
+  | 'climber'
+  | 'l_sit'
+  | 'burpee'
+  | 'jumping_jack'
+  | 'mobility_stand'
+  | 'cat_cow'
+  | 'open_book'
+  | 'child_pose'
+  | 'stretch_floor'
+  | 'ankle_wall'
+  | 'doorway';
+
 export interface ExerciseAnimationSpec {
   exerciseId: string;
   isIsometric: boolean;
   props: SceneProp[];
   activeMuscles: MuscleZone[];
+  secondaryMuscles?: MuscleZone[];
+  frontVariant: FrontAnimVariant;
+  thirdViewMode: ThirdAngleMode;
+  faultType: FaultAnimType;
+  faultJoint: keyof ArticulatedPose;
+  angleJoint?: 'elbow' | 'knee' | 'hip';
   phases: AnimationPhase[];
   detailView: DetailViewSpec;
+}
+
+export interface DetailedPhaseStep {
+  title: string;
+  action: string;
+  breath: string;
+  postureCue: string;
+}
+
+export interface DetailedMistake {
+  mistake: string;
+  why: string;
+  correction: string;
+}
+
+export interface ExerciseCoachingGuide {
+  setupChecklist: string[];
+  detailedSteps: DetailedPhaseStep[];
+  feelTarget: string;
+  avoidFeeling: string;
+  tempoCode: string;
+  tempoExplained: string;
+  romCue: string;
+  detailedMistakes: DetailedMistake[];
+  coachTip: string;
+  jointTip: string;
 }
 
 export interface ExerciseDefinition {

@@ -352,9 +352,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire calmement par le nez sans bloquer la cage thoracique.',
     startingPosition: 'Allongé à plat ventre, bras tendus devant, regard vers le sol.',
     steps: [
-      'Serre les fessiers et rentre légèrement le nombril pour stabiliser le bassin.',
-      'Décolle doucement poitrine, bras et cuisses de quelques centimètres en gardant la nuque longue.',
-      'Respire calmement par le nez pendant tout le maintien, puis repose en douceur.',
+      'Allonge-toi à plat ventre, bras tendus devant et regard vers le sol.',
+      'Inspire en serrant les fessiers et en rentrant légèrement le nombril.',
+      'Décolle poitrine, bras et cuisses de quelques centimètres nuque longue.',
+      'Respire calmement par le nez puis repose en douceur en fin de série.',
     ],
     mistakes: [
       'À éviter : lever la tête vers le plafond → Fais plutôt : garde le regard droit vers le sol.',
@@ -440,9 +441,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire par courtes expirations régulières sans apnée.',
     startingPosition: 'Assis jambes tendues, serviette passée sous les pieds, buste fier et droit.',
     steps: [
-      'Saisis la serviette fermement, colonne neutre et poitrine sortie.',
-      'Tire les coudes vers les hanches en cherchant à écarter la serviette (contraction continue).',
-      'Respire régulièrement sans bloquer le souffle, puis relâche progressivement.',
+      'Assieds-toi jambes tendues, serviette passée fermement sous les pieds.',
+      'Inspire, grandis la colonne et sors la poitrine (zéro dos rond).',
+      'Tire les coudes vers les hanches en écartant la serviette à 75–85 %.',
+      'Respire par courtes expirations régulières puis relâche progressivement.',
     ],
     mistakes: [
       'À éviter : dos arrondi → Fais plutôt : sors la poitrine et incline à peine les épaules en arrière.',
@@ -852,9 +854,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire lentement et régulièrement sans apnée.',
     startingPosition: 'Dos collé au mur, pieds largeur d’épaules avancés devant.',
     steps: [
-      'Glisse le dos contre le mur jusqu’à former deux angles de 90° (hanches et genoux).',
-      'Plaque toute la colonne contre le mur et garde les mains loin des cuisses.',
-      'Respire calmement en répartissant la pression sur l’ensemble des pieds.',
+      'Plaque le dos contre le mur et avance les pieds largeur d’épaules.',
+      'Inspire et glisse jusqu’à deux angles droits (90° hanches et genoux).',
+      'Maintiens mains loin des cuisses et poids réparti talons + avant-pieds.',
+      'Respire lentement et régulièrement sans bloquer la cage thoracique.',
     ],
     mistakes: [
       'À éviter : mains appuyées sur les cuisses → Fais plutôt : croise les bras sur la poitrine.',
@@ -999,9 +1002,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire calmement et régulièrement sans retenir ton souffle.',
     startingPosition: 'Appui sur les avant-bras (coudes sous épaules) et pointes de pieds.',
     steps: [
-      'Place les coudes sous les épaules et rétroverse légèrement le bassin.',
-      'Serre abdos et fessiers pour aligner chevilles, hanches et épaules.',
-      'Respire fluidement en repoussant le sol avec les avant-bras.',
+      'Place les coudes exactement sous les épaules et les pointes de pieds au sol.',
+      'Inspire, rétroverse légèrement le bassin et serre abdos et fessiers.',
+      'Repousse activement le sol avec les avant-bras en ligne droite.',
+      'Respire de façon fluide et contrôlée sans relâcher les lombaires.',
     ],
     mistakes: [
       'À éviter : bas du dos qui creuse → Fais plutôt : serre les fessiers et rentre le nombril.',
@@ -1028,9 +1032,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire calmement sans laisser la taille s’affaisser.',
     startingPosition: 'Sur le côté, coude aligné sous l’épaule, pieds empilés ou décalés.',
     steps: [
-      'Aligne le coude sous l’épaule et le corps sur un même plan latéral.',
-      'Décolle les hanches pour tracer une ligne droite des chevilles à la tête.',
-      'Respire régulièrement puis change de côté à la moitié du temps.',
+      'Allonge-toi sur le côté, coude aligné sous l’épaule et jambes empilées.',
+      'Inspire et engage les obliques en rentrant légèrement le nombril.',
+      'Décolle les hanches pour tracer une ligne droite chevilles–bassin–tête.',
+      'Respire calmement puis change de côté à la moitié du temps prévu.',
     ],
     mistakes: [
       'À éviter : hanche qui descend → Fais plutôt : pousse activement le bassin vers le plafond.',
@@ -1085,9 +1090,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Courtes respirations thoraciques en gardant la sangle verrouillée.',
     startingPosition: 'Allongé sur le dos, bras tendus derrière la tête, jambes jointes.',
     steps: [
-      'Plaque fermement le bas du dos au sol en rentrant les côtes.',
-      'Décolle les omoplates et les jambes tendues à 25–40° (forme de banane).',
-      'Respire en haut de la cage thoracique sans jamais creuser les lombaires.',
+      'Allonge-toi sur le dos, bras derrière la tête et jambes jointes.',
+      'Inspire en plaquant fermement les lombaires au sol et rentrant les côtes.',
+      'Décolle omoplates et jambes tendues à 25–40° (forme de banane).',
+      'Expire par le haut du thorax sans jamais creuser le bas du dos.',
     ],
     mistakes: [
       'À éviter : creuser le bas du dos → Fais plutôt : plie un ou deux genoux pour faciliter.',
@@ -1231,9 +1237,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire par courtes respirations fluides sans relâcher les épaules.',
     startingPosition: 'Assis au sol, paumes à plat près des hanches, doigts vers l’avant.',
     steps: [
-      'Verrouille les bras tendus et pousse fort les épaules vers le bas.',
-      'Décolle les fesses et ramène les genoux groupés vers la poitrine.',
-      'Respire calmement bras verrouillés avant de reposer doucement.',
+      'Assieds-toi au sol, paumes à plat près des hanches et doigts vers l’avant.',
+      'Inspire, verrouille les coudes et pousse fort les épaules vers le bas.',
+      'Décolle fesses et pieds en groupant les genoux près de la poitrine.',
+      'Respire par courtes expirations fluides avant de reposer en contrôle.',
     ],
     mistakes: [
       'À éviter : épaules collées aux oreilles → Fais plutôt : repousse activement le sol.',
@@ -1434,9 +1441,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Longues expirations pour relâcher la poitrine.',
     startingPosition: 'Debout dans l’encadrement d’une porte, avant-bras posé à 90°.',
     steps: [
-      'Pose l’avant-bras contre le montant et avance légèrement un pied.',
-      'Pivote doucement le buste jusqu’à sentir un étirement agréable sur les pectoraux.',
-      'Maintiens épaules basses et respire lentement avant de changer de côté.',
+      'Place l’avant-bras à 90° contre le montant de porte et avance un pied.',
+      'Inspire, abaisse les épaules et garde les côtes légèrement rentrées.',
+      'Pivote doucement le buste jusqu’à sentir un étirement franc des pecs.',
+      'Expire longuement pour relâcher la poitrine puis change de côté.',
     ],
     mistakes: [
       'À éviter : cambrer fort le dos → Fais plutôt : garde les côtes basses et abdos doux.',
@@ -1461,9 +1469,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Expire lentement en serrant le fessier arrière.',
     startingPosition: 'Position chevalier (un genou au sol sur support doux, autre pied à 90° devant).',
     steps: [
-      'Rétroverse le bassin (rentre le coccyx) et serre le fessier arrière.',
+      'Place un genou au sol sur un support doux, autre pied à 90° devant.',
+      'Inspire, rétroverse le bassin et contracte doucement le fessier arrière.',
       'Avance à peine et lève le bras du même côté pour ouvrir la hanche.',
-      'Respire longuement sans cambrer, puis change de jambe.',
+      'Expire longuement sans cambrer les lombaires, puis change de côté.',
     ],
     mistakes: [
       'À éviter : cambrer fort en avançant loin → Fais plutôt : garde la rétroversion pelvienne.',
@@ -1488,9 +1497,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Inspire pour grandir la colonne, expire pour incliner depuis les hanches.',
     startingPosition: 'Assis au sol, jambe tendue devant (talon posé, orteils relevés), dos droit.',
     steps: [
-      'Grandis la colonne et sors légèrement la poitrine.',
-      'Incline le buste à partir des hanches jusqu’à sentir l’arrière de la cuisse.',
-      'Respire calmement sans rebond ni arrondi du dos.',
+      'Assieds-toi au sol, une jambe tendue devant et orteils relevés vers toi.',
+      'Inspire pour grandir la colonne et ouvrir légèrement la poitrine.',
+      'Incline le buste depuis les hanches jusqu’à sentir l’arrière de la cuisse.',
+      'Expire calmement sans rebond ni arrondi du bas du dos.',
     ],
     mistakes: [
       'À éviter : arrondir le dos vers les orteils → Fais plutôt : stoppe dès que le dos veut fléchir.',
@@ -1542,9 +1552,10 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Respire calmement, zéro douleur aiguë.',
     startingPosition: 'À quatre pattes, doigts bien écartés et paumes à plat.',
     steps: [
-      'Place les paumes à plat et répartis le poids entre les doigts.',
-      'Bascule lentement les épaules vers l’avant puis vers l’arrière.',
-      'Termine par des cercles doux sans jamais forcer un pincement.',
+      'Place-toi à quatre pattes, doigts bien écartés et paumes à plat au sol.',
+      'Inspire en répartissant doucement la pression entre index et pouces.',
+      'Bascule lentement les épaules en avant puis en arrière sans pincement.',
+      'Expire et termine par des rotations douces pour lubrifier l’articulation.',
     ],
     mistakes: [
       'À éviter : poids brusque sur poignets froids → Fais plutôt : augmente l’inclinaison petit à petit.',
@@ -1569,8 +1580,9 @@ export const EXERCISES: ExerciseDefinition[] = [
     breathing: 'Inspire en gonflant les côtes dans le dos (4s), expire longuement (6s).',
     startingPosition: 'À genoux, fesses vers les talons, bras allongés loin devant au sol.',
     steps: [
-      'Pose le front vers le sol et laisse fondre les épaules.',
-      'Inspire lentement 4 secondes par le nez en gonflant le bas du dos.',
+      'Mets-toi à genoux, fesses vers les talons et bras allongés loin devant.',
+      'Pose le front vers le sol et laisse fondre complètement les épaules.',
+      'Inspire lentement 4 secondes par le nez en gonflant les côtes dans le dos.',
       'Expire 6 secondes pour relâcher nuque, mâchoire et système nerveux.',
     ],
     mistakes: [

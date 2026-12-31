@@ -4,10 +4,88 @@ import {
   BreathCue,
   DetailViewSpec,
   ExerciseAnimationSpec,
+  FaultAnimType,
+  FrontAnimVariant,
   MuscleZone,
   SceneProp,
+  ThirdAngleMode,
   Vec2,
 } from '../types';
+
+interface CameraMetaEntry {
+  frontVariant: FrontAnimVariant;
+  thirdViewMode: ThirdAngleMode;
+  faultType: FaultAnimType;
+  faultJoint: keyof ArticulatedPose;
+  angleJoint?: 'elbow' | 'knee' | 'hip';
+  secondaryMuscles: MuscleZone[];
+}
+
+const CAMERA_META: Record<string, CameraMetaEntry> = {
+  // Poussée (11)
+  wall_pushup: { frontVariant: 'pushup_wall', thirdViewMode: 'three_quarter', faultType: 'elbows_flared_90', faultJoint: 'elbowR', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  incline_pushup: { frontVariant: 'pushup_std', thirdViewMode: 'top', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  knee_pushup: { frontVariant: 'pushup_std', thirdViewMode: 'top', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'elbow', secondaryMuscles: ['shoulders'] },
+  knuckle_pushup: { frontVariant: 'pushup_knuckle', thirdViewMode: 'top', faultType: 'wrist_collapse', faultJoint: 'wristR', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  standard_pushup: { frontVariant: 'pushup_std', thirdViewMode: 'top', faultType: 'elbows_flared_90', faultJoint: 'elbowR', angleJoint: 'elbow', secondaryMuscles: ['shoulders', 'core'] },
+  diamond_pushup: { frontVariant: 'pushup_diamond', thirdViewMode: 'top', faultType: 'elbows_flared_90', faultJoint: 'elbowR', angleJoint: 'elbow', secondaryMuscles: ['shoulders'] },
+  pike_pushup: { frontVariant: 'pushup_pike', thirdViewMode: 'top', faultType: 'head_craning', faultJoint: 'head', angleJoint: 'elbow', secondaryMuscles: ['chest'] },
+  decline_pushup: { frontVariant: 'pushup_std', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  archer_pushup: { frontVariant: 'pushup_archer', thirdViewMode: 'top', faultType: 'hip_drop', faultJoint: 'hip', angleJoint: 'elbow', secondaryMuscles: ['obliques'] },
+  chair_dips: { frontVariant: 'dips', thirdViewMode: 'three_quarter', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', angleJoint: 'elbow', secondaryMuscles: ['chest'] },
+  pseudo_planche_pushup: { frontVariant: 'pushup_std', thirdViewMode: 'top', faultType: 'wrist_collapse', faultJoint: 'wristR', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+
+  // Tirage & Dos (10)
+  superman_hold: { frontVariant: 'superman', thirdViewMode: 'top', faultType: 'head_craning', faultJoint: 'head', secondaryMuscles: ['upper_back'] },
+  wyt_floor: { frontVariant: 'wyt_prone', thirdViewMode: 'top', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', secondaryMuscles: ['lower_back'] },
+  wall_angel: { frontVariant: 'wall_angel', thirdViewMode: 'three_quarter', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['core'] },
+  towel_isometric_row: { frontVariant: 'towel_row', thirdViewMode: 'three_quarter', faultType: 'rounded_back', faultJoint: 'shoulderR', secondaryMuscles: ['biceps'] },
+  floor_pull_slides: { frontVariant: 'towel_row', thirdViewMode: 'top', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', secondaryMuscles: ['core'] },
+  reverse_snow_angels: { frontVariant: 'snow_angel', thirdViewMode: 'top', faultType: 'head_craning', faultJoint: 'head', secondaryMuscles: ['lower_back'] },
+  table_inverted_row: { frontVariant: 'table_row', thirdViewMode: 'three_quarter', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  pullup_pronated: { frontVariant: 'pullup_wide', thirdViewMode: 'three_quarter', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  chinup_supinated: { frontVariant: 'chinup_narrow', thirdViewMode: 'three_quarter', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', angleJoint: 'elbow', secondaryMuscles: ['core'] },
+  band_pull_apart: { frontVariant: 'band_pull', thirdViewMode: 'three_quarter', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['core'] },
+
+  // Jambes & Fessiers (12)
+  bodyweight_squat: { frontVariant: 'squat', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['core', 'calves'] },
+  tempo_squat: { frontVariant: 'squat', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['hamstrings'] },
+  reverse_lunge: { frontVariant: 'lunge', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['calves'] },
+  forward_lunge: { frontVariant: 'lunge', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['hips'] },
+  bulgarian_split_squat: { frontVariant: 'bulgarian', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['core'] },
+  glute_bridge: { frontVariant: 'bridge_2', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['core'] },
+  single_leg_glute_bridge: { frontVariant: 'bridge_1', thirdViewMode: 'three_quarter', faultType: 'hip_drop', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['core'] },
+  wall_sit: { frontVariant: 'wall_sit', thirdViewMode: 'three_quarter', faultType: 'heel_lift', faultJoint: 'ankleR', angleJoint: 'knee', secondaryMuscles: ['core'] },
+  standing_calf_raise: { frontVariant: 'calf', thirdViewMode: 'three_quarter', faultType: 'heel_lift', faultJoint: 'ankleR', secondaryMuscles: ['quads'] },
+  assisted_pistol_squat: { frontVariant: 'pistol', thirdViewMode: 'three_quarter', faultType: 'heel_lift', faultJoint: 'ankleR', angleJoint: 'knee', secondaryMuscles: ['hips'] },
+  jump_squat: { frontVariant: 'squat', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['core'] },
+  jump_lunge: { frontVariant: 'lunge', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', angleJoint: 'knee', secondaryMuscles: ['core'] },
+
+  // Abdos, Gainage & Cardio (11)
+  forearm_plank: { frontVariant: 'plank', thirdViewMode: 'top', faultType: 'sagging_hips', faultJoint: 'hip', secondaryMuscles: ['lower_back'] },
+  side_plank: { frontVariant: 'side_plank', thirdViewMode: 'three_quarter', faultType: 'hip_drop', faultJoint: 'hip', secondaryMuscles: ['shoulders'] },
+  dead_bug: { frontVariant: 'dead_bug', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['quads'] },
+  hollow_body_hold: { frontVariant: 'hollow', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['shoulders'] },
+  leg_raises: { frontVariant: 'leg_raise', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['quads'] },
+  bird_dog: { frontVariant: 'bird_dog', thirdViewMode: 'top', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['upper_back'] },
+  slow_mountain_climber: { frontVariant: 'climber', thirdViewMode: 'top', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['quads'] },
+  fast_mountain_climber: { frontVariant: 'climber', thirdViewMode: 'top', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'hip', secondaryMuscles: ['calves'] },
+  tucked_l_sit: { frontVariant: 'l_sit', thirdViewMode: 'three_quarter', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', angleJoint: 'hip', secondaryMuscles: ['quads'] },
+  silent_burpee: { frontVariant: 'burpee', thirdViewMode: 'three_quarter', faultType: 'sagging_hips', faultJoint: 'hip', angleJoint: 'knee', secondaryMuscles: ['calves'] },
+  jumping_jacks: { frontVariant: 'jumping_jack', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', secondaryMuscles: ['core'] },
+
+  // Mobilité & Retour au calme (10)
+  joint_circles: { frontVariant: 'mobility_stand', thirdViewMode: 'three_quarter', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', secondaryMuscles: ['upper_back'] },
+  cat_cow: { frontVariant: 'cat_cow', thirdViewMode: 'three_quarter', faultType: 'head_craning', faultJoint: 'head', secondaryMuscles: ['shoulders'] },
+  worlds_greatest_stretch: { frontVariant: 'lunge', thirdViewMode: 'three_quarter', faultType: 'knee_valgus', faultJoint: 'kneeR', secondaryMuscles: ['core'] },
+  ankle_wall_mobility: { frontVariant: 'ankle_wall', thirdViewMode: 'three_quarter', faultType: 'heel_lift', faultJoint: 'ankleR', angleJoint: 'knee', secondaryMuscles: ['quads'] },
+  doorway_chest_stretch: { frontVariant: 'doorway', thirdViewMode: 'three_quarter', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['upper_back'] },
+  hip_flexor_stretch: { frontVariant: 'lunge', thirdViewMode: 'three_quarter', faultType: 'overarch_lower_back', faultJoint: 'hip', secondaryMuscles: ['glutes'] },
+  hamstring_stretch: { frontVariant: 'stretch_floor', thirdViewMode: 'top', faultType: 'rounded_back', faultJoint: 'shoulderR', secondaryMuscles: ['hips'] },
+  open_book: { frontVariant: 'open_book', thirdViewMode: 'top', faultType: 'hip_drop', faultJoint: 'kneeR', secondaryMuscles: ['obliques'] },
+  wrist_prep: { frontVariant: 'cat_cow', thirdViewMode: 'top', faultType: 'wrist_collapse', faultJoint: 'wristR', secondaryMuscles: ['core'] },
+  child_pose_breathing: { frontVariant: 'child_pose', thirdViewMode: 'top', faultType: 'shrugged_shoulders', faultJoint: 'shoulderR', secondaryMuscles: ['upper_back'] },
+};
 
 /**
  * Helper pour construire une pose articulée (viewBox 340 x 200, sol à y = 166).
@@ -90,32 +168,56 @@ function dynamic4(
 }
 
 /**
- * Construit un cycle isométrique / étirement en 3 plans :
- * 1. Installation -> 2. Maintien actif -> 3. Respiration & Contrôle
+ * Construit un cycle isométrique / étirement en 4 plans synchronisés :
+ * 1. Installation -> 2. Mise en tension -> 3. Maintien actif -> 4. Respiration fluide
  */
 function iso3(
   setupPose: ArticulatedPose,
   holdPose: ArticulatedPose,
   breathePose: ArticulatedPose,
   opts: {
-    labels?: [string, string, string];
-    breathLabels?: [string, string, string];
+    labels?: [string, string, string] | [string, string, string, string];
+    breathLabels?: [string, string, string] | [string, string, string, string];
     guideLine?: [keyof ArticulatedPose, keyof ArticulatedPose, (keyof ArticulatedPose)?];
     arrow?: { from: Vec2; to: Vec2 };
   } = {}
 ): AnimationPhase[] {
-  const labels = opts.labels ?? ['Installation', 'Maintien actif', 'Respiration'];
-  const breathLabels = opts.breathLabels ?? [
-    'Place les appuis',
-    'Respire calmement',
-    'Expire & relâche',
-  ];
-  const poses = [setupPose, holdPose, breathePose];
-  const efforts = [0.4, 0.9, 0.75];
-  const durations = [1100, 1700, 1600];
-  const breaths: BreathCue[] = ['inhale', 'steady', 'exhale'];
+  const tensionPose: ArticulatedPose = {
+    head: [(setupPose.head[0] + holdPose.head[0]) / 2, (setupPose.head[1] + holdPose.head[1]) / 2],
+    neck: [(setupPose.neck[0] + holdPose.neck[0]) / 2, (setupPose.neck[1] + holdPose.neck[1]) / 2],
+    shoulderL: [(setupPose.shoulderL[0] + holdPose.shoulderL[0]) / 2, (setupPose.shoulderL[1] + holdPose.shoulderL[1]) / 2],
+    shoulderR: [(setupPose.shoulderR[0] + holdPose.shoulderR[0]) / 2, (setupPose.shoulderR[1] + holdPose.shoulderR[1]) / 2],
+    elbowL: [(setupPose.elbowL[0] + holdPose.elbowL[0]) / 2, (setupPose.elbowL[1] + holdPose.elbowL[1]) / 2],
+    elbowR: [(setupPose.elbowR[0] + holdPose.elbowR[0]) / 2, (setupPose.elbowR[1] + holdPose.elbowR[1]) / 2],
+    wristL: [(setupPose.wristL[0] + holdPose.wristL[0]) / 2, (setupPose.wristL[1] + holdPose.wristL[1]) / 2],
+    wristR: [(setupPose.wristR[0] + holdPose.wristR[0]) / 2, (setupPose.wristR[1] + holdPose.wristR[1]) / 2],
+    hip: [(setupPose.hip[0] + holdPose.hip[0]) / 2, (setupPose.hip[1] + holdPose.hip[1]) / 2],
+    kneeL: [(setupPose.kneeL[0] + holdPose.kneeL[0]) / 2, (setupPose.kneeL[1] + holdPose.kneeL[1]) / 2],
+    kneeR: [(setupPose.kneeR[0] + holdPose.kneeR[0]) / 2, (setupPose.kneeR[1] + holdPose.kneeR[1]) / 2],
+    ankleL: [(setupPose.ankleL[0] + holdPose.ankleL[0]) / 2, (setupPose.ankleL[1] + holdPose.ankleL[1]) / 2],
+    ankleR: [(setupPose.ankleR[0] + holdPose.ankleR[0]) / 2, (setupPose.ankleR[1] + holdPose.ankleR[1]) / 2],
+  };
 
-  return [0, 1, 2].map((i) => ({
+  const labels: [string, string, string, string] =
+    opts.labels && opts.labels.length === 4
+      ? opts.labels
+      : opts.labels && opts.labels.length === 3
+      ? [opts.labels[0], 'Mise en tension', opts.labels[1], opts.labels[2]]
+      : ['Installation', 'Mise en tension', 'Maintien actif', 'Respiration'];
+
+  const breathLabels: [string, string, string, string] =
+    opts.breathLabels && opts.breathLabels.length === 4
+      ? opts.breathLabels
+      : opts.breathLabels && opts.breathLabels.length === 3
+      ? [opts.breathLabels[0], 'Inspire · engage', opts.breathLabels[1], opts.breathLabels[2]]
+      : ['Place les appuis', 'Inspire · gaine', 'Respire fluide', 'Expire lentement'];
+
+  const poses = [setupPose, tensionPose, holdPose, breathePose];
+  const efforts = [0.3, 0.72, 0.95, 0.75];
+  const durations = [950, 950, 1450, 1350];
+  const breaths: BreathCue[] = ['steady', 'inhale', 'steady', 'exhale'];
+
+  return [0, 1, 2, 3].map((i) => ({
     id: `p${i + 1}`,
     shortLabel: labels[i],
     breath: breaths[i],
@@ -123,7 +225,7 @@ function iso3(
     durationMs: durations[i],
     effortIntensity: efforts[i],
     pose: poses[i],
-    arrow: i === 1 ? opts.arrow : undefined,
+    arrow: i === 2 ? opts.arrow : undefined,
     guideLine: opts.guideLine,
   }));
 }
@@ -136,7 +238,27 @@ function spec(
   phases: AnimationPhase[],
   detailView: DetailViewSpec
 ): ExerciseAnimationSpec {
-  return { exerciseId, isIsometric, props, activeMuscles, phases, detailView };
+  const meta = CAMERA_META[exerciseId] ?? {
+    frontVariant: 'pushup_std',
+    thirdViewMode: 'three_quarter',
+    faultType: 'sagging_hips',
+    faultJoint: 'hip',
+    secondaryMuscles: ['core'],
+  };
+  return {
+    exerciseId,
+    isIsometric,
+    props,
+    activeMuscles,
+    secondaryMuscles: meta.secondaryMuscles,
+    frontVariant: meta.frontVariant,
+    thirdViewMode: meta.thirdViewMode,
+    faultType: meta.faultType,
+    faultJoint: meta.faultJoint,
+    angleJoint: meta.angleJoint,
+    phases,
+    detailView,
+  };
 }
 
 // --- Poses de référence réutilisables (adaptées proprement par exercice) ---

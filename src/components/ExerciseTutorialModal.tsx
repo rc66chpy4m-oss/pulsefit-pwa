@@ -1,14 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  CheckCircle2,
+  ClipboardCheck,
   Eye,
+  EyeOff,
+  Lightbulb,
   Pause,
   Play,
   Repeat,
   ShieldCheck,
+  Sparkles,
   Timer,
   Volume2,
   VolumeX,
@@ -17,15 +22,14 @@ import {
 } from 'lucide-react';
 import { CATEGORY_LABELS, getExerciseById } from '../data/exercises';
 import { getExerciseAnimation } from '../data/exerciseAnimations';
-import { ExerciseDefinition } from '../types';
-import { DiagramViewMode, ExerciseDiagram } from './ExerciseDiagram';
+import { getExerciseCoaching } from '../data/exerciseCoaching';
+import { CameraAngle, ExerciseDefinition } from '../types';
+import { ExerciseDiagram } from './ExerciseDiagram';
 
 interface ExerciseTutorialModalProps {
   exercise: ExerciseDefinition | null;
   onClose: () => void;
-  /** Optionnel : si fourni, propose un remplacement direct (ex: en pleine séance) */
   onReplaceExercise?: (newExerciseId: string) => void;
-  /** Optionnel : permet de naviguer vers une variante sans quitter le tiroir */
   onSelectExercise?: (exerciseId: string) => void;
 }
 
@@ -44,14 +48,18 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
   onSelectExercise,
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
-  const [speed, setSpeed] = useState<0.5 | 1>(1);
-  const [viewMode, setViewMode] = useState<DiagramViewMode>('overview');
+  const [speed, setSpeed] = useState<0.5 | 1 | 1.5>(1);
+  const [angle, setAngle] = useState<CameraAngle>('side');
+  const [showGuides, setShowGuides] = useState(true);
+  const [cycleProgress, setCycleProgress] = useState(0);
   const [activePhaseIndex, setActivePhaseIndex] = useState(0);
 
   useEffect(() => {
     setIsPlaying(true);
     setSpeed(1);
-    setViewMode('overview');
+    setAngle('side');
+    setShowGuides(true);
+    setCycleProgress(0);
     setActivePhaseIndex(0);
   }, [exercise?.id]);
 
@@ -69,8 +77,29 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
     () => (exercise ? getExerciseAnimation(exercise.id) : null),
     [exercise]
   );
+  const coaching = useMemo(
+    () => (exercise ? getExerciseCoaching(exercise.id) : null),
+    [exercise]
+  );
 
-  if (!exercise || !anim || typeof document === 'undefined') return null;
+  // Calcule la position normalisée 0..1 du début de chaque phase pour un saut exact
+  const phaseStartProgress = useMemo(() => {
+    if (!anim) return [0, 0.25, 0.5, 0.75];
+    const total = anim.phases.reduce((sum, ph) => sum + Math.max(300, ph.durationMs), 0);
+    let acc = 0;
+    return anim.phases.map((ph) => {
+      const start = acc / total;
+      acc += Math.max(300, ph.durationMs);
+      return start;
+    });
+  }, [anim]);
+
+  const handleProgressChange = useCallback((p: number, phaseIdx: number) => {
+    setCycleProgress(p);
+    setActivePhaseIndex(phaseIdx);
+  }, []);
+
+  if (!exercise || !anim || !coaching || typeof document === 'undefined') return null;
 
   const easier = exercise.easierId ? getExerciseById(exercise.easierId) : undefined;
   const harder = exercise.harderId ? getExerciseById(exercise.harderId) : undefined;
@@ -89,10 +118,12 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
   };
 
   const handleSelectPhase = (idx: number) => {
-    setViewMode('overview');
+    setIsPlaying(false);
     setActivePhaseIndex(idx);
-    setIsPlaying(false); // Fige exactement sur la posture sélectionnée
+    setCycleProgress(phaseStartProgress[idx] ?? 0);
   };
+
+  const thirdAngleLabel = anim.thirdViewMode === 'top' ? 'Dessus' : 'Vue 3/4';
 
   return createPortal(
     <div
@@ -107,8 +138,8 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* En-tête fixe toujours visible */}
-        <div className="shrink-0 border-b border-slate-800/80 px-4 pb-3 pt-2.5 bg-[#161925]">
-          <div className="mx-auto mb-2.5 h-1.5 w-12 rounded-full bg-slate-600/60 sm:hidden" />
+        <div className="shrink-0 border-b border-slate-800/80 bg-[#161925] px-4 pb-3 pt-2.5">
+          <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-slate-600/60 sm:hidden" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
@@ -130,31 +161,56 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
         {/* Contenu scrollable */}
         <div
           className="flex-1 overflow-y-auto px-4 pt-3"
-          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 28px)' }}
         >
-          {/* Animation SVG articulée multi-plans */}
+          {/* Lecteur multi-caméras 100 % animé (horloge unique synchronisée) */}
           <ExerciseDiagram
             exerciseId={exercise.id}
             isPlaying={isPlaying}
             speed={speed}
-            viewMode={viewMode}
-            activePhaseIndex={activePhaseIndex}
-            onPhaseChange={setActivePhaseIndex}
+            angle={angle}
+            showGuides={showGuides}
+            cycleProgress={cycleProgress}
+            onProgressChange={handleProgressChange}
             className="mb-2.5"
           />
 
-          {/* Barre de contrôle interactive */}
+          {/* 4 onglets d'angles TOUS animés (changement sans reset de la répétition) */}
+          <div className="mb-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-[#0f111a] p-1">
+            {(
+              [
+                ['side', 'Profil'],
+                ['front', 'Face'],
+                ['top_or_3q', thirdAngleLabel],
+                ['good_vs_bad', 'Bon/Erreur'],
+              ] as Array<[CameraAngle, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAngle(id)}
+                className={`min-h-[38px] rounded-xl px-1.5 text-[11px] font-bold transition active:scale-95 ${
+                  angle === id
+                    ? id === 'good_vs_bad'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Barre de contrôle : Play/Pause, 0.5x/1x/1.5x, Repères ON/OFF, 4 phases */}
           <div className="mb-4 space-y-2 rounded-2xl border border-slate-800 bg-[#0f111a]/90 p-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setViewMode('overview');
-                  setIsPlaying((p) => !p);
-                }}
-                className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-500 px-3 text-xs font-extrabold text-slate-950 active:scale-95"
+                onClick={() => setIsPlaying((p) => !p)}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-500 px-3 text-xs font-extrabold text-slate-950 active:scale-95"
               >
-                {isPlaying && viewMode === 'overview' ? (
+                {isPlaying ? (
                   <>
                     <Pause className="h-3.5 w-3.5" /> Pause
                   </>
@@ -166,50 +222,43 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
               </button>
 
               <div className="flex overflow-hidden rounded-xl border border-slate-700/80 bg-[#161925]">
-                {([0.5, 1] as const).map((s) => (
+                {([0.5, 1, 1.5] as const).map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setSpeed(s)}
-                    className={`min-h-[40px] px-2.5 text-xs font-bold transition ${
+                    className={`min-h-[38px] px-2 text-[11px] font-bold transition ${
                       speed === s ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400'
                     }`}
                   >
-                    {s === 0.5 ? '0.5x' : '1x'}
+                    {s}x
                   </button>
                 ))}
               </div>
 
               <button
                 type="button"
-                onClick={() =>
-                  setViewMode((m) => (m === 'overview' ? 'detail' : 'overview'))
-                }
-                className={`ml-auto flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition active:scale-95 ${
-                  viewMode === 'detail'
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                    : 'border-slate-700 bg-[#161925] text-slate-200'
+                onClick={() => setShowGuides((v) => !v)}
+                className={`ml-auto flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold active:scale-95 ${
+                  showGuides
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                    : 'border-slate-700 bg-[#161925] text-slate-400'
                 }`}
               >
-                <Eye className="h-3.5 w-3.5" />
-                {viewMode === 'detail' ? 'Vue profil' : 'Vue détail & posture'}
+                {showGuides ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                Repères
               </button>
             </div>
 
-            {/* Boutons de plans cliquables synchronisés */}
-            <div
-              className={`grid gap-1.5 ${
-                anim.phases.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'
-              }`}
-            >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {anim.phases.map((ph, idx) => {
-                const active = viewMode === 'overview' && activePhaseIndex === idx;
+                const active = activePhaseIndex === idx;
                 return (
                   <button
                     key={ph.id}
                     type="button"
                     onClick={() => handleSelectPhase(idx)}
-                    className={`min-h-[38px] rounded-xl border px-2 py-1 text-[11px] font-bold transition active:scale-95 ${
+                    className={`min-h-[36px] truncate rounded-xl border px-2 py-1 text-[10.5px] font-bold transition active:scale-95 ${
                       active
                         ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
                         : 'border-slate-800 bg-[#161925] text-slate-400'
@@ -222,8 +271,8 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
             </div>
           </div>
 
-          {/* Badges */}
-          <div className="mb-4 flex flex-wrap gap-2">
+          {/* Badges muscles & difficulté */}
+          <div className="mb-4 flex flex-wrap gap-1.5">
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${diff.color}`}
             >
@@ -236,110 +285,88 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
                   : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
               }`}
             >
-              {exercise.silent ? (
-                <VolumeX className="h-3.5 w-3.5" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5" />
-              )}
-              {exercise.silent ? 'Silencieux' : 'Impact / Sonore'}
+              {exercise.silent ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              {exercise.silent ? 'Silencieux' : 'Impact'}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-slate-600/60 bg-slate-800/80 px-2.5 py-1 text-xs text-slate-200">
-              {exercise.isTimed ? (
-                <Timer className="h-3.5 w-3.5 text-cyan-400" />
-              ) : (
-                <Repeat className="h-3.5 w-3.5 text-cyan-400" />
-              )}
-              {exercise.isTimed ? 'Temps' : 'Répétitions'}
+              {exercise.isTimed ? <Timer className="h-3.5 w-3.5 text-cyan-400" /> : <Repeat className="h-3.5 w-3.5 text-cyan-400" />}
+              {exercise.isTimed ? 'Temps' : 'Reps'}
             </span>
             {exercise.primaryMuscles.map((m) => (
-              <span
-                key={m}
-                className="rounded-full bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200"
-              >
+              <span key={m} className="rounded-full bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200">
                 {m}
               </span>
             ))}
             {exercise.secondaryMuscles.map((m) => (
-              <span
-                key={m}
-                className="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300"
-              >
+              <span key={m} className="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-300">
                 {m}
               </span>
             ))}
           </div>
 
-          {/* Position & Tempo & Respiration */}
-          <div className="mb-4 space-y-3">
-            <div className="rounded-2xl border border-slate-700/60 bg-[#0f111a] p-3.5">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Position de départ
-              </p>
-              <p className="text-sm leading-relaxed text-slate-100">{exercise.startingPosition}</p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-2xl border border-slate-700/60 bg-[#0f111a] p-3">
-                <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-cyan-400">
-                  <Timer className="h-3.5 w-3.5" /> Tempo conseillé
-                </p>
-                <p className="text-sm text-slate-100">{exercise.tempo}</p>
-              </div>
-              <div className="rounded-2xl border border-slate-700/60 bg-[#0f111a] p-3">
-                <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                  <Wind className="h-3.5 w-3.5" /> Respiration
-                </p>
-                <p className="text-sm text-slate-100">{exercise.breathing}</p>
-              </div>
-            </div>
+          {/* 1. Checklist Avant de commencer */}
+          <div className="mb-4 rounded-2xl border border-slate-700/60 bg-[#0f111a] p-3.5">
+            <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-cyan-300">
+              <ClipboardCheck className="h-4 w-4" /> Avant de commencer
+            </h3>
+            <ul className="space-y-1.5 text-xs leading-relaxed text-slate-200">
+              {coaching.setupChecklist.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="mt-0.5 text-cyan-400">•</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          {/* Exécution pas à pas SYNCHRONISÉE avec l'animation */}
+          {/* 2. Déroulé détaillé en 4 phases synchronisé en direct */}
           <div className="mb-4">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">Exécution pas-à-pas</h3>
-              <span className="text-[11px] text-slate-400">Touche une étape pour figer</span>
+              <h3 className="text-sm font-bold text-white">Déroulé en 4 phases</h3>
+              <span className="text-[11px] text-slate-400">Touche une phase pour figer</span>
             </div>
             <ol className="space-y-2">
-              {exercise.steps.map((step, i) => {
-                const phase = anim.phases[i];
-                const isHighlighted = viewMode === 'overview' && activePhaseIndex === i;
+              {coaching.detailedSteps.map((st, i) => {
+                const isHighlighted = activePhaseIndex === i;
+                const breathType = anim.phases[i]?.breath ?? 'steady';
                 return (
                   <li key={i}>
                     <button
                       type="button"
                       onClick={() => handleSelectPhase(i)}
-                      className={`flex w-full gap-3 rounded-xl border p-3 text-left text-sm transition ${
+                      className={`flex w-full gap-3 rounded-xl border p-3 text-left transition ${
                         isHighlighted
-                          ? 'border-cyan-400/70 bg-cyan-500/15 text-white shadow-sm shadow-cyan-500/10'
+                          ? 'border-cyan-400/75 bg-cyan-500/15 text-white'
                           : 'border-slate-800 bg-[#0f111a]/80 text-slate-300'
                       }`}
                     >
                       <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                          isHighlighted
-                            ? 'bg-cyan-400 text-slate-950'
-                            : 'bg-cyan-500/20 text-cyan-300'
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                          isHighlighted ? 'bg-cyan-400 text-slate-950' : 'bg-cyan-500/20 text-cyan-300'
                         }`}
                       >
                         {i + 1}
                       </span>
                       <div className="flex-1 space-y-1">
-                        <span className="block leading-relaxed">{step}</span>
-                        {phase && (
+                        <p className="text-xs font-bold text-white">{st.title}</p>
+                        <p className="text-xs leading-relaxed text-slate-200">{st.action}</p>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              phase.breath === 'inhale'
+                              breathType === 'inhale'
                                 ? 'bg-sky-500/20 text-sky-300'
-                                : phase.breath === 'exhale'
+                                : breathType === 'exhale'
                                 ? 'bg-emerald-500/20 text-emerald-300'
                                 : 'bg-cyan-500/15 text-cyan-200'
                             }`}
                           >
                             <Wind className="h-2.5 w-2.5" />
-                            {phase.breathLabel}
+                            {st.breath}
                           </span>
-                        )}
+                          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                            {st.postureCue}
+                          </span>
+                        </div>
                       </div>
                     </button>
                   </li>
@@ -348,21 +375,71 @@ export const ExerciseTutorialModal: React.FC<ExerciseTutorialModalProps> = ({
             </ol>
           </div>
 
-          {/* Erreurs fréquentes (À éviter → Fais plutôt) */}
-          <div className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
-            <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-amber-300">
-              <AlertTriangle className="h-4 w-4" /> Erreurs fréquentes à éviter
+          {/* 3. Encart « Ce que tu dois sentir » */}
+          <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" /> Tu dois sentir
+              </p>
+              <p className="text-xs leading-relaxed text-emerald-100/90">{coaching.feelTarget}</p>
+            </div>
+            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3">
+              <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-rose-300">
+                <AlertTriangle className="h-4 w-4" /> Stop / Corrige si…
+              </p>
+              <p className="text-xs leading-relaxed text-rose-100/90">{coaching.avoidFeeling}</p>
+            </div>
+          </div>
+
+          {/* 4. Tempo & Amplitude valide */}
+          <div className="mb-4 rounded-2xl border border-slate-700/60 bg-[#0f111a] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                <Timer className="h-4 w-4" /> Tempo & Amplitude valide
+              </p>
+              <span className="rounded-lg bg-cyan-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-200">
+                {coaching.tempoCode}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-200">{coaching.tempoExplained}</p>
+            <p className="border-t border-slate-800 pt-2 text-xs text-emerald-200/90">
+              <strong>Repère d’amplitude :</strong> {coaching.romCue}
+            </p>
+          </div>
+
+          {/* 5. 3 Erreurs fréquentes détaillées */}
+          <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+            <h3 className="mb-2.5 flex items-center gap-1.5 text-sm font-bold text-amber-300">
+              <AlertTriangle className="h-4 w-4" /> 3 erreurs fréquentes à éviter
             </h3>
-            <ul className="space-y-2 text-sm text-amber-100/90">
-              {exercise.mistakes.map((err, i) => (
-                <li key={i} className="flex gap-2 leading-relaxed">
-                  <span className="text-amber-400">•</span>
-                  <span>{err}</span>
-                </li>
+            <div className="space-y-2.5">
+              {coaching.detailedMistakes.map((m, i) => (
+                <div key={i} className="rounded-xl bg-[#0f111a]/70 p-2.5 text-xs leading-relaxed">
+                  <p className="font-bold text-rose-300">✕ {m.mistake}</p>
+                  <p className="mt-0.5 text-slate-300">
+                    <strong className="text-amber-200">Pourquoi :</strong> {m.why}
+                  </p>
+                  <p className="mt-0.5 text-emerald-300">
+                    <strong>✓ Correction :</strong> {m.correction}
+                  </p>
+                </div>
               ))}
-            </ul>
-            <p className="mt-2.5 border-t border-amber-500/20 pt-2 text-[11px] text-amber-200/80">
-              Repère clé : {anim.detailView.highlightNote}
+            </div>
+          </div>
+
+          {/* 6. Astuce coach & Adaptation articulaire */}
+          <div className="mb-5 space-y-2 rounded-2xl border border-cyan-500/25 bg-[#0f111a] p-3.5 text-xs leading-relaxed">
+            <p className="flex items-start gap-2 text-cyan-100">
+              <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+              <span>
+                <strong className="text-cyan-300">Astuce coach :</strong> {coaching.coachTip}
+              </span>
+            </p>
+            <p className="flex items-start gap-2 border-t border-slate-800 pt-2 text-sky-100">
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+              <span>
+                <strong className="text-sky-300">Adaptation articulaire :</strong> {coaching.jointTip}
+              </span>
             </p>
           </div>
 
