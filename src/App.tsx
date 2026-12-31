@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BarChart3,
   CalendarDays,
@@ -644,80 +645,87 @@ export const App: React.FC = () => {
       )}
 
       {/* Drive Conflict Resolution Modal */}
-      {conflict && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-amber-500/40 bg-[#161925] p-5 space-y-4">
-            <div className="flex items-center gap-2.5 text-amber-300">
-              <AlertTriangle className="h-6 w-6 shrink-0" />
-              <h2 className="text-lg font-bold">Conflit de synchronisation</h2>
-            </div>
-            <p className="text-sm text-slate-300">
-              Les données locales et Google Drive ont divergé. Choisis quelle version conserver :
-            </p>
-            <div className="space-y-2 text-xs">
-              <div className="rounded-xl bg-[#0f111a] p-3">
-                <p className="font-bold text-cyan-300">Appareil local</p>
-                <p className="text-slate-400">
-                  {conflict.localData.workoutHistory.length} séances ·{' '}
-                  {new Date(conflict.localData.lastModified).toLocaleString('fr-FR')}
-                </p>
+      {conflict &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] m-0 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-amber-500/40 bg-[#161925] p-5 text-white shadow-2xl opacity-100">
+              <div className="flex items-center gap-2.5 text-amber-300">
+                <AlertTriangle className="h-6 w-6 shrink-0" />
+                <h2 className="text-lg font-bold">Conflit de synchronisation</h2>
               </div>
-              <div className="rounded-xl bg-[#0f111a] p-3">
-                <p className="font-bold text-emerald-300">Google Drive</p>
-                <p className="text-slate-400">
-                  {conflict.remoteData.workoutHistory.length} séances ·{' '}
-                  {new Date(conflict.remoteData.lastModified).toLocaleString('fr-FR')}
-                </p>
+              <p className="text-sm text-slate-300">
+                Les données locales et Google Drive ont divergé. Choisis quelle version conserver :
+              </p>
+              <div className="space-y-2 text-xs">
+                <div className="rounded-xl bg-[#0f111a] p-3">
+                  <p className="font-bold text-cyan-300">Appareil local</p>
+                  <p className="text-slate-400">
+                    {conflict.localData.workoutHistory.length} séances ·{' '}
+                    {new Date(conflict.localData.lastModified).toLocaleString('fr-FR')}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0f111a] p-3">
+                  <p className="font-bold text-emerald-300">Google Drive</p>
+                  <p className="text-slate-400">
+                    {conflict.remoteData.workoutHistory.length} séances ·{' '}
+                    {new Date(conflict.remoteData.lastModified).toLocaleString('fr-FR')}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await pushResolvedConflictToDrive(
+                      conflict.localData,
+                      conflict.driveFileId,
+                      getEffectiveGoogleClientId(data.settings.googleClientId)
+                    );
+                    setConflict(null);
+                    const syncedMeta: SyncMeta = {
+                      syncStatus: 'synced',
+                      lastSyncedAt: new Date().toISOString(),
+                      driveFileId: conflict.driveFileId,
+                      lastError: null,
+                    };
+                    setSyncMeta(syncedMeta);
+                    saveSyncMeta(syncedMeta);
+                    notify('Version locale envoyée sur Google Drive.');
+                  }}
+                  className="min-h-[48px] rounded-xl bg-cyan-500 text-xs font-extrabold text-slate-950"
+                >
+                  Garder Local
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const saved = saveAppData(conflict.remoteData, false);
+                    setData(saved);
+                    setConflict(null);
+                    const syncedMeta: SyncMeta = {
+                      syncStatus: 'synced',
+                      lastSyncedAt: new Date().toISOString(),
+                      driveFileId: conflict.driveFileId,
+                      lastError: null,
+                    };
+                    setSyncMeta(syncedMeta);
+                    saveSyncMeta(syncedMeta);
+                    notify('Version Google Drive restaurée.');
+                  }}
+                  className="min-h-[48px] rounded-xl bg-emerald-500 text-xs font-extrabold text-slate-950"
+                >
+                  Garder Drive
+                </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await pushResolvedConflictToDrive(
-                    conflict.localData,
-                    conflict.driveFileId,
-                    getEffectiveGoogleClientId(data.settings.googleClientId)
-                  );
-                  setConflict(null);
-                  const syncedMeta: SyncMeta = {
-                    syncStatus: 'synced',
-                    lastSyncedAt: new Date().toISOString(),
-                    driveFileId: conflict.driveFileId,
-                    lastError: null,
-                  };
-                  setSyncMeta(syncedMeta);
-                  saveSyncMeta(syncedMeta);
-                  notify('Version locale envoyée sur Google Drive.');
-                }}
-                className="min-h-[48px] rounded-xl bg-cyan-500 text-xs font-extrabold text-slate-950"
-              >
-                Garder Local
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const saved = saveAppData(conflict.remoteData, false);
-                  setData(saved);
-                  setConflict(null);
-                  const syncedMeta: SyncMeta = {
-                    syncStatus: 'synced',
-                    lastSyncedAt: new Date().toISOString(),
-                    driveFileId: conflict.driveFileId,
-                    lastError: null,
-                  };
-                  setSyncMeta(syncedMeta);
-                  saveSyncMeta(syncedMeta);
-                  notify('Version Google Drive restaurée.');
-                }}
-                className="min-h-[48px] rounded-xl bg-emerald-500 text-xs font-extrabold text-slate-950"
-              >
-                Garder Drive
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Toast */}
       {toast && (

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -1630,79 +1631,84 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       )}
 
       {/* Modal: Google Client ID input for new device when DEFAULT_GOOGLE_CLIENT_ID is empty */}
-      {showClientIdModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm"
-          onClick={() => setShowClientIdModal(false)}
-        >
+      {showClientIdModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-700 bg-[#161925] p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] m-0 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm"
+            onClick={() => setShowClientIdModal(false)}
+            role="dialog"
+            aria-modal="true"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
-                  <Cloud className="h-5 w-5" />
+            <div
+              className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#161925] p-5 text-white shadow-2xl opacity-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
+                    <Cloud className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-white">Connexion Google Drive</h2>
+                    <p className="text-xs text-slate-400">Configuration unique sur cet appareil</p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">Connexion Google Drive</h2>
-                  <p className="text-xs text-slate-400">Configuration unique sur cet appareil</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowClientIdModal(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-800 text-slate-300"
+                  aria-label="Fermer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowClientIdModal(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-800 text-slate-300"
-                aria-label="Fermer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+
+              <p className="text-xs leading-relaxed text-slate-300">
+                Colle ton <strong className="text-cyan-300">Google Client ID</strong> (OAuth 2.0 Web
+                public, sans secret) pour restaurer ta sauvegarde{' '}
+                <code className="text-slate-200">sport_pwa_data.json</code>. Il sera enregistré dans
+                cet appareil.
+              </p>
+
+              <form onSubmit={handleClientIdSubmit} className="space-y-3">
+                <input
+                  type="text"
+                  autoFocus
+                  value={clientIdInput}
+                  onChange={(e) => {
+                    setClientIdInput(e.target.value);
+                    if (clientIdModalError) setClientIdModalError(null);
+                  }}
+                  placeholder="xxxx.apps.googleusercontent.com"
+                  className="min-h-[48px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+                {clientIdModalError && (
+                  <p className="text-xs text-rose-400">{clientIdModalError}</p>
+                )}
+                <button
+                  type="submit"
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-slate-950 active:scale-[0.98]"
+                >
+                  <Cloud className="h-4 w-4 text-blue-600" />
+                  Enregistrer et se connecter
+                </button>
+              </form>
+
+              <div className="border-t border-slate-800 pt-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => jsonFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Pas de Client ID ? Importer un fichier JSON
+                </button>
+              </div>
             </div>
-
-            <p className="text-xs leading-relaxed text-slate-300">
-              Colle ton <strong className="text-cyan-300">Google Client ID</strong> (OAuth 2.0 Web
-              public, sans secret) pour restaurer ta sauvegarde{' '}
-              <code className="text-slate-200">sport_pwa_data.json</code>. Il sera enregistré dans
-              cet appareil.
-            </p>
-
-            <form onSubmit={handleClientIdSubmit} className="space-y-3">
-              <input
-                type="text"
-                autoFocus
-                value={clientIdInput}
-                onChange={(e) => {
-                  setClientIdInput(e.target.value);
-                  if (clientIdModalError) setClientIdModalError(null);
-                }}
-                placeholder="xxxx.apps.googleusercontent.com"
-                className="min-h-[48px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-              {clientIdModalError && (
-                <p className="text-xs text-rose-400">{clientIdModalError}</p>
-              )}
-              <button
-                type="submit"
-                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-slate-950 active:scale-[0.98]"
-              >
-                <Cloud className="h-4 w-4 text-blue-600" />
-                Enregistrer et se connecter
-              </button>
-            </form>
-
-            <div className="border-t border-slate-800 pt-3 text-center">
-              <button
-                type="button"
-                onClick={() => jsonFileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Pas de Client ID ? Importer un fichier JSON
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

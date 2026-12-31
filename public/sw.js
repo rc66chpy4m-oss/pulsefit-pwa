@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pulsefit-pwa-v1';
+const CACHE_NAME = 'pulsefit-pwa-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -43,13 +43,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: network-first with cached app-shell fallback
-  if (request.mode === 'navigate') {
+  // Navigation / HTML requests: strictly network-first with cached app-shell fallback
+  const acceptHeader = request.headers.get('accept') || '';
+  if (request.mode === 'navigate' || acceptHeader.includes('text/html')) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))

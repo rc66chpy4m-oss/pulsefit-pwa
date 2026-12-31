@@ -638,7 +638,8 @@ export const ExerciseDiagram: React.FC<ExerciseDiagramProps> = ({
 
       <svg
         viewBox="0 0 340 190"
-        className={`h-auto w-full ${compact ? 'max-h-[156px]' : 'max-h-[240px]'}`}
+        preserveAspectRatio="xMidYMid meet"
+        className={`block w-full ${compact ? 'h-36 sm:h-40' : 'h-56 sm:h-64'}`}
         role="img"
         aria-label={`Animation biomécanique — ${phase.shortLabel}`}
       >

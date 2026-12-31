@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Camera,
@@ -53,6 +54,15 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   const [bmPull, setBmPull] = useState<string>(
     lastBm?.pullupsMax === null ? '' : String(lastBm?.pullupsMax ?? 0)
   );
+
+  useEffect(() => {
+    if (!showBenchmarkModal || typeof document === 'undefined') return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [showBenchmarkModal]);
 
   const totalWorkouts = data.workoutHistory.length;
   const totalRepsAllTime = data.workoutHistory.reduce((acc, w) => acc + w.totalReps, 0);
@@ -403,84 +413,89 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       {/* Monthly Benchmark Modal */}
-      {showBenchmarkModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm"
-          onClick={() => setShowBenchmarkModal(false)}
-        >
+      {showBenchmarkModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="w-full max-w-lg rounded-t-3xl border-t border-slate-700 bg-[#161925] p-5 safe-bottom"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] m-0 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setShowBenchmarkModal(false)}
+            role="dialog"
+            aria-modal="true"
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white">Bilan des max ({getTodayDateString()})</h3>
+            <div
+              className="relative z-10 w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-white/10 bg-[#161925] p-5 text-white shadow-2xl opacity-100 safe-bottom"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-lg font-bold text-white">Bilan des max ({getTodayDateString()})</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowBenchmarkModal(false)}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800 text-slate-300"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="mb-4 grid grid-cols-2 gap-3">
+                <label className="text-xs text-slate-400">
+                  Pompes max
+                  <input
+                    type="number"
+                    value={bmPush}
+                    onChange={(e) => setBmPush(Number(e.target.value) || 0)}
+                    className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
+                  />
+                </label>
+                <label className="text-xs text-slate-400">
+                  Squats max
+                  <input
+                    type="number"
+                    value={bmSquat}
+                    onChange={(e) => setBmSquat(Number(e.target.value) || 0)}
+                    className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
+                  />
+                </label>
+                <label className="text-xs text-slate-400">
+                  Planche (sec)
+                  <input
+                    type="number"
+                    value={bmPlank}
+                    onChange={(e) => setBmPlank(Number(e.target.value) || 0)}
+                    className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
+                  />
+                </label>
+                <label className="text-xs text-slate-400">
+                  Tractions (vide si pas de barre)
+                  <input
+                    type="number"
+                    value={bmPull}
+                    onChange={(e) => setBmPull(e.target.value)}
+                    className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
+                  />
+                </label>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowBenchmarkModal(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800 text-slate-300"
+                onClick={() => {
+                  onAddBenchmark({
+                    date: getTodayDateString(),
+                    pushupsMax: Math.max(0, bmPush),
+                    pushupsVariant: lastBm?.pushupsVariant ?? 'standard',
+                    squatsMax: Math.max(0, bmSquat),
+                    plankMaxSec: Math.max(0, bmPlank),
+                    pullupsMax: bmPull.trim() === '' ? null : Math.max(0, Number(bmPull) || 0),
+                    customExercises: lastBm?.customExercises ?? [],
+                  });
+                  setShowBenchmarkModal(false);
+                }}
+                className="min-h-[52px] w-full rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-sm font-extrabold text-slate-950"
               >
-                <X className="h-5 w-5" />
+                Enregistrer ce bilan
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <label className="text-xs text-slate-400">
-                Pompes max
-                <input
-                  type="number"
-                  value={bmPush}
-                  onChange={(e) => setBmPush(Number(e.target.value) || 0)}
-                  className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
-                />
-              </label>
-              <label className="text-xs text-slate-400">
-                Squats max
-                <input
-                  type="number"
-                  value={bmSquat}
-                  onChange={(e) => setBmSquat(Number(e.target.value) || 0)}
-                  className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
-                />
-              </label>
-              <label className="text-xs text-slate-400">
-                Planche (sec)
-                <input
-                  type="number"
-                  value={bmPlank}
-                  onChange={(e) => setBmPlank(Number(e.target.value) || 0)}
-                  className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
-                />
-              </label>
-              <label className="text-xs text-slate-400">
-                Tractions (vide si pas de barre)
-                <input
-                  type="number"
-                  value={bmPull}
-                  onChange={(e) => setBmPull(e.target.value)}
-                  className="mt-1 min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-center font-bold text-white"
-                />
-              </label>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onAddBenchmark({
-                  date: getTodayDateString(),
-                  pushupsMax: Math.max(0, bmPush),
-                  pushupsVariant: lastBm?.pushupsVariant ?? 'standard',
-                  squatsMax: Math.max(0, bmSquat),
-                  plankMaxSec: Math.max(0, bmPlank),
-                  pullupsMax: bmPull.trim() === '' ? null : Math.max(0, Number(bmPull) || 0),
-                  customExercises: lastBm?.customExercises ?? [],
-                });
-                setShowBenchmarkModal(false);
-              }}
-              className="min-h-[52px] w-full rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-sm font-extrabold text-slate-950"
-            >
-              Enregistrer ce bilan
-            </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
