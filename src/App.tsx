@@ -10,6 +10,8 @@ import { useThemePreference } from './lib/theme';
 import { ActiveWorkoutSnapshot, clearActiveWorkout, loadActiveWorkout } from './services/activeWorkoutStore';
 import { extractHealthImportFromUrl, mergeHealthMetrics } from './services/appleHealth';
 import {
+  clearDriveToken,
+  connectWithoutUpload,
   hasValidDriveToken,
   pushResolvedConflictToDrive,
   syncWithGoogleDrive,
@@ -50,6 +52,24 @@ interface WorkoutLaunch {
   resume?: ActiveWorkoutSnapshot;
 }
 
+const VersionList: React.FC<{ local: AppData; remote: AppData }> = ({ local, remote }) => (
+  <dl className="mt-4 space-y-2 text-sub">
+    {(
+      [
+        ['Appareil local', local],
+        ['Google Drive', remote],
+      ] as const
+    ).map(([label, version]) => (
+      <div key={label} className="rounded-ctl bg-raised px-3.5 py-2.5">
+        <dt className="font-semibold text-ink">{label}</dt>
+        <dd className="tnum text-ink-2">
+          {version.workoutHistory.length} séances · {new Date(version.lastModified).toLocaleString('fr-FR')}
+        </dd>
+      </div>
+    ))}
+  </dl>
+);
+
 export const App: React.FC = () => {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => loadSyncMeta());
@@ -64,6 +84,8 @@ export const App: React.FC = () => {
 
   const [conflict, setConflict] = useState<DriveConflict | null>(null);
   const [driveConnectedNoBackup, setDriveConnectedNoBackup] = useState(false);
+  /** Backup found after connecting without upload, waiting for the user's choice */
+  const [foundBackup, setFoundBackup] = useState<{ data: AppData; fileId: string; clientId: string } | null>(null);
   const { message: toast, notify } = useToast();
 
   const selectTab = useCallback((tab: TabId) => {
@@ -255,6 +277,36 @@ export const App: React.FC = () => {
     },
     [data.settings.googleClientId, notify]
   );
+
+  const handleConnectOnly = async (clientId: string) => {
+    if (!clientId) {
+      notify('Configure ton GOOGLE_CLIENT_ID dans Réglages pour te connecter.');
+      return;
+    }
+    try {
+      const result = await connectWithoutUpload(clientId);
+      handleSaveGoogleClientId(clientId);
+      setSyncMeta((prev) => {
+        // The file of a previous account must not be reused with this one
+        const next: SyncMeta = { ...prev, syncStatus: 'pending', driveFileId: result.driveFileId ?? null, lastError: null };
+        saveSyncMeta(next);
+        return next;
+      });
+      if (result.found && result.data && result.driveFileId) {
+        setFoundBackup({ data: result.data, fileId: result.driveFileId, clientId });
+      } else {
+        notify('Connecté à Google. Aucune sauvegarde sur ce compte, rien n’a été envoyé.');
+      }
+    } catch (err) {
+      const lastError = err instanceof Error ? err.message : 'Connexion Google impossible pour le moment.';
+      setSyncMeta((prev) => {
+        const next: SyncMeta = { ...prev, lastError };
+        saveSyncMeta(next);
+        return next;
+      });
+      notify(lastError);
+    }
+  };
 
   const handleImportedJsonFromOnboarding = useCallback(
     (importedData: AppData) => {
@@ -581,6 +633,7 @@ export const App: React.FC = () => {
                     onSyncNow={(clientId) =>
                       performDriveSync({ ...data, settings: { ...data.settings, googleClientId: clientId } })
                     }
+                    onConnectOnly={handleConnectOnly}
                     onImportData={(newData) => {
                       persistData(newData, true);
                       setShowOnboarding(!newData.onboardingCompleted);
@@ -593,6 +646,8 @@ export const App: React.FC = () => {
                       const fresh = createDefaultAppData();
                       saveAppData(fresh, true);
                       discardPausedWorkout();
+                      // A fresh start also forgets the Google sign-in
+                      clearDriveToken();
                       setData(fresh);
                       setShowOnboarding(true);
                       notify('Données locales réinitialisées.');
@@ -661,6 +716,35 @@ export const App: React.FC = () => {
         ]}
       />
 
+      <AlertDialog
+        open={foundBackup !== null}
+        title="Connecté à Google"
+        message="Ce compte contient déjà une sauvegarde. La charger remplacera les données de cet appareil. Rien n’a été envoyé sur Google Drive."
+        onDismiss={() => setFoundBackup(null)}
+        actions={[
+          {
+            label: 'Garder les données de cet appareil',
+            variant: 'primary',
+            onSelect: () => {
+              setFoundBackup(null);
+              notify('Connecté à Google. Rien n’a été envoyé.');
+            },
+          },
+          {
+            label: 'Charger la sauvegarde Google',
+            variant: 'neutral',
+            onSelect: () => {
+              if (!foundBackup) return;
+              setFoundBackup(null);
+              discardPausedWorkout();
+              handleRestoredFromDrive(foundBackup.data, foundBackup.fileId, foundBackup.clientId);
+            },
+          },
+        ]}
+      >
+        {foundBackup && <VersionList local={data} remote={foundBackup.data} />}
+      </AlertDialog>
+
       {/* No dismiss: one of the two versions has to be chosen */}
       <AlertDialog
         open={conflict !== null}
@@ -701,24 +785,7 @@ export const App: React.FC = () => {
           },
         ]}
       >
-        {conflict && (
-          <dl className="mt-4 space-y-2 text-sub">
-            {(
-              [
-                ['Appareil local', conflict.localData],
-                ['Google Drive', conflict.remoteData],
-              ] as const
-            ).map(([label, version]) => (
-              <div key={label} className="rounded-ctl bg-raised px-3.5 py-2.5">
-                <dt className="font-semibold text-ink">{label}</dt>
-                <dd className="tnum text-ink-2">
-                  {version.workoutHistory.length} séances ·{' '}
-                  {new Date(version.lastModified).toLocaleString('fr-FR')}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        {conflict && <VersionList local={conflict.localData} remote={conflict.remoteData} />}
       </AlertDialog>
 
       <Toast message={toast} offset={84} />

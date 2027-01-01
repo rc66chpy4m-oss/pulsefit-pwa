@@ -304,6 +304,15 @@ export async function pushResolvedConflictToDrive(
   return driveFileId;
 }
 
+/**
+ * Lets the user pick a Google account and reads its backup, if any. Never writes to Drive.
+ */
+export function connectWithoutUpload(clientId: string): Promise<RestoreDriveResult> {
+  // Always show the account chooser, also when another account is already connected
+  clearDriveToken();
+  return restoreFromGoogleDrive(clientId);
+}
+
 export interface RestoreDriveResult {
   found: boolean;
   driveFileId?: string;

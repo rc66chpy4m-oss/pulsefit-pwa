@@ -3,6 +3,7 @@ import {
   Cloud,
   Download,
   HeartPulse,
+  LogIn,
   RefreshCw,
   RotateCcw,
   Shield,
@@ -31,6 +32,8 @@ interface SettingsTabProps {
   onUpdateSettings: (patch: Partial<AppData['settings']>) => void;
   onToggleSilentMode: () => void;
   onSyncNow: (clientId: string) => Promise<void>;
+  /** Signs in and reads the account's backup, without sending anything */
+  onConnectOnly: (clientId: string) => Promise<void>;
   onImportData: (newData: AppData) => void;
   onRelaunchOnboarding: () => void;
   onResetAll: () => void;
@@ -53,6 +56,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onUpdateSettings,
   onToggleSilentMode,
   onSyncNow,
+  onConnectOnly,
   onImportData,
   onRelaunchOnboarding,
   onResetAll,
@@ -86,6 +90,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       if (clientId !== data.settings.googleClientId) onUpdateSettings({ googleClientId: clientId });
       await onSyncNow(clientId);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleConnectOnly = async () => {
+    setSyncing(true);
+    try {
+      await onConnectOnly(clientIdDraft.trim());
     } finally {
       setSyncing(false);
     }
@@ -189,6 +202,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               >
                 Connecter & Synchroniser
               </Button>
+              <Button block disabled={syncing} onClick={handleConnectOnly} icon={LogIn} aria-describedby="connect-only-hint">
+                Se connecter sans envoyer mes données
+              </Button>
+              <p id="connect-only-hint" className="mb-1 text-sub text-ink-2">
+                Ouvre ton compte Google sans rien envoyer. Si une sauvegarde existe, tu choisis de la charger ou non.
+              </p>
               <Button
                 block
                 onClick={() => {
