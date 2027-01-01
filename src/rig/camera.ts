@@ -62,7 +62,10 @@ export const mixCamera = (a: Camera, b: Camera, t: number): Camera => ({
   zoom: mix(a.zoom, b.zoom, t),
 });
 
-/** Centers and scales the whole movement, so nothing leaves the stage at any point of the rep. */
+/**
+ * Centers and scales the whole movement, so nothing leaves the stage at any point of the rep.
+ * What is close to the camera looks bigger, so the first guess is corrected with the real projection.
+ */
 export function fitCamera(
   view: { yaw: number; pitch: number },
   points: V3[],
@@ -70,32 +73,38 @@ export function fitCamera(
   height: number,
   margin: { top: number; side: number; bottom: number }
 ): Camera {
-  const center: V3 = [0, 0, 0];
-  const lens = createLens({ ...view, center, zoom: 1 }, 0, 0);
-  let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const point of points) {
-    const p = lens.project(point);
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
-  }
-  const zoom = Math.min(
-    (width - margin.side * 2) / Math.max(1, maxX - minX),
-    (height - margin.top - margin.bottom) / Math.max(1, maxY - minY),
-    1.55
-  );
-  // Shift so the free area, not the full stage, is centered
-  const midX = (minX + maxX) / 2;
-  const midY = (minY + maxY) / 2 - (margin.top - margin.bottom) / 2 / zoom;
   const cy = Math.cos(view.yaw * RAD);
   const sy = Math.sin(view.yaw * RAD);
   const cp = Math.cos(view.pitch * RAD);
   const sp = Math.sin(view.pitch * RAD);
-  return {
+  let [midX, midY, zoom] = [0, 0, 1];
+  // Screen right and screen up, expressed in world space
+  const camera = (): Camera => ({
     ...view,
     zoom,
-    // Screen right and screen up, expressed in world space
     center: [midX * cy + midY * sp * sy, -midY * cp, -midX * sy + midY * sp * cy],
-  };
+  });
+
+  for (let pass = 0; pass < 4; pass++) {
+    const lens = createLens(camera(), 0, 0);
+    let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const point of points) {
+      const p = lens.project(point);
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    const factor = Math.min(
+      (width - margin.side * 2) / Math.max(1, maxX - minX),
+      (height - margin.top - margin.bottom) / Math.max(1, maxY - minY),
+      1.55 / zoom
+    );
+    midX += (minX + maxX) / 2 / zoom;
+    midY += (minY + maxY) / 2 / zoom;
+    zoom *= factor;
+    // The free area, not the full stage, is centered
+    if (pass === 3) midY -= (margin.top - margin.bottom) / 2 / zoom;
+  }
+  return camera();
 }

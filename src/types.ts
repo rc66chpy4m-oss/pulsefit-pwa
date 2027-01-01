@@ -160,50 +160,6 @@ export interface DailyGoals {
 }
 
 export type ExerciseCategory = 'push' | 'pull' | 'legs' | 'core' | 'mobility';
-export type DiagramKey =
-  | 'pushup'
-  | 'pushup_incline'
-  | 'pushup_knee'
-  | 'pushup_wall'
-  | 'pushup_pike'
-  | 'pushup_archer'
-  | 'dips'
-  | 'superman'
-  | 'wyt'
-  | 'wall_angel'
-  | 'towel_pull'
-  | 'table_row'
-  | 'pullup'
-  | 'squat'
-  | 'squat_jump'
-  | 'lunge'
-  | 'bulgarian_squat'
-  | 'glute_bridge'
-  | 'wall_sit'
-  | 'calf_raise'
-  | 'pistol_squat'
-  | 'plank'
-  | 'side_plank'
-  | 'dead_bug'
-  | 'hollow_body'
-  | 'leg_raise'
-  | 'bird_dog'
-  | 'mountain_climber'
-  | 'l_sit'
-  | 'burpee_silent'
-  | 'jumping_jack'
-  | 'cat_cow'
-  | 'stretch_world'
-  | 'ankle_mobility'
-  | 'chest_stretch'
-  | 'hip_flexor_stretch'
-  | 'hamstring_stretch'
-  | 'open_book'
-  | 'wrist_prep'
-  | 'child_pose'
-  | 'joint_circles';
-
-export type Vec2 = [number, number];
 
 export type MuscleZone =
   | 'chest'
@@ -226,138 +182,6 @@ export type MuscleZone =
   | 'wrists';
 
 export type BreathCue = 'inhale' | 'exhale' | 'steady';
-
-export type SceneProp =
-  | 'floor'
-  | 'wall_right'
-  | 'wall_left'
-  | 'wall_back'
-  | 'ledge_right'
-  | 'chair_left'
-  | 'chair_right'
-  | 'table_over'
-  | 'pullup_bar'
-  | 'dip_bars'
-  | 'rings'
-  | 'dumbbells'
-  | 'kettlebell'
-  | 'barbell'
-  | 'bench'
-  | 'doorframe'
-  | 'towel_feet'
-  | 'band_hands';
-
-export interface ArticulatedPose {
-  head: Vec2;
-  neck: Vec2;
-  shoulderL: Vec2;
-  shoulderR: Vec2;
-  elbowL: Vec2;
-  elbowR: Vec2;
-  wristL: Vec2;
-  wristR: Vec2;
-  hip: Vec2;
-  kneeL: Vec2;
-  kneeR: Vec2;
-  ankleL: Vec2;
-  ankleR: Vec2;
-}
-
-export interface AnimationPhase {
-  id: string;
-  shortLabel: string;
-  breath: BreathCue;
-  breathLabel: string;
-  durationMs: number;
-  effortIntensity: number; // 0..1
-  pose: ArticulatedPose;
-  arrow?: { from: Vec2; to: Vec2 };
-  guideLine?: [keyof ArticulatedPose, keyof ArticulatedPose, (keyof ArticulatedPose)?];
-}
-
-export type DetailViewKind = 'top_pushup' | 'front_legs' | 'posture_compare' | 'grip_front';
-
-export interface DetailViewSpec {
-  kind: DetailViewKind;
-  variant: string;
-  title: string;
-  goodCue: string;
-  badCue: string;
-  highlightNote: string;
-}
-
-export type CameraAngle = 'side' | 'front' | 'top_or_3q' | 'good_vs_bad';
-export type ThirdAngleMode = 'top' | 'three_quarter';
-
-export type FaultAnimType =
-  | 'sagging_hips'
-  | 'elbows_flared_90'
-  | 'knee_valgus'
-  | 'shrugged_shoulders'
-  | 'rounded_back'
-  | 'overarch_lower_back'
-  | 'head_craning'
-  | 'hip_drop'
-  | 'heel_lift'
-  | 'wrist_collapse';
-
-export type FrontAnimVariant =
-  | 'pushup_std'
-  | 'pushup_diamond'
-  | 'pushup_archer'
-  | 'pushup_wall'
-  | 'pushup_pike'
-  | 'pushup_knuckle'
-  | 'dips'
-  | 'pullup_wide'
-  | 'chinup_narrow'
-  | 'table_row'
-  | 'towel_row'
-  | 'band_pull'
-  | 'wall_angel'
-  | 'wyt_prone'
-  | 'snow_angel'
-  | 'superman'
-  | 'squat'
-  | 'lunge'
-  | 'bulgarian'
-  | 'pistol'
-  | 'bridge_2'
-  | 'bridge_1'
-  | 'wall_sit'
-  | 'calf'
-  | 'plank'
-  | 'side_plank'
-  | 'dead_bug'
-  | 'hollow'
-  | 'leg_raise'
-  | 'bird_dog'
-  | 'climber'
-  | 'l_sit'
-  | 'burpee'
-  | 'jumping_jack'
-  | 'mobility_stand'
-  | 'cat_cow'
-  | 'open_book'
-  | 'child_pose'
-  | 'stretch_floor'
-  | 'ankle_wall'
-  | 'doorway';
-
-export interface ExerciseAnimationSpec {
-  exerciseId: string;
-  isIsometric: boolean;
-  props: SceneProp[];
-  activeMuscles: MuscleZone[];
-  secondaryMuscles?: MuscleZone[];
-  frontVariant: FrontAnimVariant;
-  thirdViewMode: ThirdAngleMode;
-  faultType: FaultAnimType;
-  faultJoint: keyof ArticulatedPose;
-  angleJoint?: 'elbow' | 'knee' | 'hip';
-  phases: AnimationPhase[];
-  detailView: DetailViewSpec;
-}
 
 export interface DetailedPhaseStep {
   title: string;
@@ -399,15 +223,9 @@ export interface ExerciseDefinition {
   mobilityTargets?: Array<keyof MobilityAssessment>;
   isTimed: boolean;
   tempo: string;
-  breathing?: string;
-  startingPosition?: string;
-  steps?: string[];
-  mistakes?: string[];
   easierId?: string;
   harderId?: string;
   jointFriendlyId?: string;
-  diagramKey?: DiagramKey;
-  defaultUnitLabel?: string;
 }
 
 export type SessionPhase = 'warmup' | 'main' | 'cooldown';

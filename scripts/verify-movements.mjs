@@ -156,9 +156,7 @@ for (const exercise of EXERCISES) {
 }
 
 if (missing.length > 0) {
-  const text = `${missing.length} exercise(s) without a movement${verbose ? `: ${missing.join(', ')}` : ''}`;
-  if (process.argv.includes('--partial')) console.log(text);
-  else problems.push(text);
+  problems.push(`no movement for ${missing.join(', ')}`);
 }
 if (problems.length > 0) {
   console.error(`\n${problems.length} problem(s):\n${problems.map((p) => `- ${p}`).join('\n')}`);

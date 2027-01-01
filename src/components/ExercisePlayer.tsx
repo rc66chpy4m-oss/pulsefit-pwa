@@ -11,8 +11,6 @@ import type { Movement, PhaseKind, ViewName } from '../rig/types';
 import type { ExerciseCoachingGuide, ExerciseDefinition } from '../types';
 import { IconButton } from '../ui/Button';
 import { Chip, Segmented } from '../ui/Controls';
-import { ExerciseDiagram } from './ExerciseDiagram';
-import { LegacyPlayer } from './LegacyPlayer';
 
 export interface ExercisePlayerHandle {
   /** Pauses on the start of a phase */
@@ -279,11 +277,8 @@ MovementPlayer.displayName = 'MovementPlayer';
 /** Full tutorial player */
 export const ExercisePlayer = forwardRef<ExercisePlayerHandle, ExercisePlayerProps>(({ exercise, coaching, onPhaseChange }, ref) => {
   const movement = getMovement(exercise);
-  return movement ? (
-    <MovementPlayer ref={ref} movement={movement} coaching={coaching} onPhaseChange={onPhaseChange} />
-  ) : (
-    <LegacyPlayer ref={ref} exerciseId={exercise.id} onPhaseChange={onPhaseChange} />
-  );
+  if (!movement) return null;
+  return <MovementPlayer key={movement.id} ref={ref} movement={movement} coaching={coaching} onPhaseChange={onPhaseChange} />;
 });
 ExercisePlayer.displayName = 'ExercisePlayer';
 
@@ -348,9 +343,5 @@ const MovementPreview: React.FC<{ movement: Movement; className?: string }> = ({
 
 export const ExercisePreview: React.FC<{ exercise: ExerciseDefinition; className?: string }> = ({ exercise, className }) => {
   const movement = getMovement(exercise);
-  return movement ? (
-    <MovementPreview key={movement.id} movement={movement} className={className} />
-  ) : (
-    <ExerciseDiagram exerciseId={exercise.id} compact className={className} />
-  );
+  return movement ? <MovementPreview key={movement.id} movement={movement} className={className} /> : null;
 };

@@ -18,6 +18,11 @@ import { Sheet } from '../ui/Sheet';
 
 const CATEGORIES: ExerciseCategory[] = ['push', 'pull', 'legs', 'core', 'mobility'];
 
+/** By type, then from the easiest to the hardest */
+const LIBRARY = [...EXERCISES].sort(
+  (a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || a.difficulty - b.difficulty
+);
+
 interface RowProps {
   exercise: ExerciseDefinition;
   mode: 'open' | 'add';
@@ -71,7 +76,7 @@ export const ExerciseBrowser: React.FC<ExerciseBrowserProps> = ({ mode = 'open',
   const deferredQuery = useDeferredValue(query);
 
   const results = useMemo(
-    () => filterExercises(EXERCISES, filters, deferredQuery),
+    () => filterExercises(LIBRARY, filters, deferredQuery),
     [filters, deferredQuery]
   );
 
