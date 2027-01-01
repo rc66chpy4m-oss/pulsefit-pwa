@@ -310,6 +310,25 @@
   animation: pf-fade-out 200ms ease-in forwards;
 }
 
+/* ---------- Free camera ---------- */
+
+/* Vertical swipes still scroll the page; the rest of the gestures are handled in useOrbitGestures */
+.orbit-pad {
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.orbit-pad[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.orbit-pad:focus-visible {
+  outline-offset: -3px;
+}
+
 /* ---------- Tutorial figure (src/rig) ---------- */
 
 .fig-floor {

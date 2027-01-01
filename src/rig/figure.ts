@@ -12,12 +12,13 @@ import {
   shortsSolid,
   torsoSolid,
 } from './anatomy';
-import { Camera, Lens, createLens, fitCamera, mixCamera } from './camera';
-import { GearPart, PartStyle, gearParts } from './gear';
+import { Camera, Lens, createLens, fitCamera, mixCamera, screenAxes } from './camera';
+import { GearPart, PartStyle, closestOn, gearParts } from './gear';
+import type { Orbit } from './orbit';
 import { Skeleton, mirrorPose, solvePose } from './skeleton';
 import { Sample, createSampler } from './timeline';
 import type { Gear, JointName, Movement, Side, V3, ViewName } from './types';
-import { add, clamp, cross, dot, mul, offset, perpendicular, smoothstep, unit } from './vec';
+import { add, clamp, cross, dot, mix3, mul, offset, perpendicular, smoothstep, sub, unit } from './vec';
 
 /** Where the camera stands for each tab */
 function viewAngles(movement: Movement, view: ViewName): { yaw: number; pitch: number } {
@@ -71,6 +72,27 @@ const linePath = (points: V3[], lens: Lens): string =>
       return `${i ? 'L' : 'M'}${round(p.x)} ${round(p.y)}`;
     })
     .join('');
+
+/** The few points that decide the framing, whatever the angle */
+function outermost(points: V3[]): V3[] {
+  const kept = new Set<V3>();
+  const count = 240;
+  for (let i = 0; i < count; i++) {
+    // Directions spread evenly over a sphere
+    const y = 1 - (2 * (i + 0.5)) / count;
+    const r = Math.sqrt(1 - y * y);
+    const turn = i * 2.399963;
+    const direction: V3 = [Math.cos(turn) * r, y, Math.sin(turn) * r];
+    let best = points[0];
+    let reach = -Infinity;
+    for (const point of points) {
+      const extent = dot(point, direction);
+      if (extent > reach) [reach, best] = [extent, point];
+    }
+    kept.add(best);
+  }
+  return [...kept];
+}
 
 interface Layer {
   group: SVGGElement;
@@ -146,6 +168,14 @@ export class Figure {
   private to: Camera;
   private orbitStart = 0;
   private orbiting = false;
+  /** Camera of the last drawing, free orbit included */
+  private shown: Camera;
+  private orbit?: Orbit;
+  private framed: V3[] = [];
+  private outline?: V3[];
+  private fitted?: Camera;
+  /** 0 = angle of the tab, 1 = clearly turned away from it */
+  private turned = 0;
   private floorSize = { minX: 0, maxX: 0, z: 0 };
   private progress = 0;
   private mirrored = false;
@@ -182,14 +212,65 @@ export class Figure {
     }
 
     this.measure();
-    this.from = this.to = this.cameraFor(view);
+    this.from = this.to = this.shown = this.cameraFor(view);
+  }
+
+  get width(): number {
+    return this.options.width;
+  }
+
+  /** Lets the user move the camera. Several figures can follow the same orbit. */
+  follow(orbit: Orbit): void {
+    this.orbit = orbit;
+    orbit.basePitch = this.to.pitch;
+  }
+
+  /** Zooms while the given point of the stage stays under the finger or the mouse */
+  zoomAt(factor: number, x = this.options.width / 2, y = this.options.height / 2): void {
+    if (!this.orbit) return;
+    const before = this.camera(performance.now());
+    const { right, up } = screenAxes(before);
+    const real = this.orbit.scale(factor);
+    const shift = (1 - 1 / real) / before.zoom;
+    const [dx, dy] = [x - this.options.width / 2, y - this.options.height / 2];
+    this.aim(offset(this.orbit.focus, right, dx * shift, up, -dy * shift, up, 0));
+  }
+
+  /** Moves the picture by a distance in stage units */
+  pan(dx: number, dy: number): void {
+    if (!this.orbit) return;
+    const camera = this.camera(performance.now());
+    const { right, up } = screenAxes(camera);
+    this.aim(offset(this.orbit.focus, right, -dx / camera.zoom, up, dy / camera.zoom, up, 0));
+  }
+
+  /** Keeps the point looked at inside the stage, so nothing is left over once zoomed out again */
+  private aim(focus: V3): void {
+    const orbit = this.orbit!;
+    if (orbit.zoom <= 1) {
+      orbit.lookAt([0, 0, 0]);
+      return;
+    }
+    const base = this.currentCamera(performance.now());
+    const { right, up } = screenAxes({ yaw: base.yaw + orbit.yaw, pitch: base.pitch + orbit.pitch });
+    const scale = this.shown.zoom;
+    const room = (orbit.zoom - 1) / 2 / scale;
+    const [across, along] = [dot(focus, right), dot(focus, up)];
+    const [limitX, limitY] = [this.options.width * room, this.options.height * room];
+    orbit.lookAt(offset(focus, right, clamp(across, -limitX, limitX) - across, up, clamp(along, -limitY, limitY) - along, up, 0));
   }
 
   setView(view: ViewName, animate: boolean): void {
     const target = this.cameraFor(view);
     if (target === this.to) return;
-    this.from = this.currentCamera(performance.now());
+    // From wherever the user left the camera, the short way round
+    const { shown } = this;
+    this.from = { ...shown, yaw: shown.yaw + 360 * Math.round((target.yaw - shown.yaw) / 360) };
     this.to = target;
+    if (this.orbit) {
+      this.orbit.clear();
+      this.orbit.basePitch = target.pitch;
+    }
     this.orbiting = animate;
     this.orbitStart = performance.now();
     if (!animate) this.from = target;
@@ -208,7 +289,7 @@ export class Figure {
   render(progress: number, mirrored = false): Frame {
     this.progress = progress;
     this.mirrored = mirrored;
-    const lens = createLens(this.currentCamera(performance.now()), this.options.width, this.options.height);
+    const lens = createLens((this.shown = this.camera(performance.now())), this.options.width, this.options.height);
     const sample = this.sample(progress, mirrored);
     const skeleton = solvePose(sample.pose);
     this.drawGround(skeleton, lens);
@@ -305,6 +386,7 @@ export class Figure {
     this.floorSize = { minX: minX - 16, maxX: maxX + 16, z: maxZ + 16 };
     for (const x of [this.floorSize.minX, this.floorSize.maxX]) points.push([x, 0, 0]);
 
+    this.framed = points;
     for (const view of ['side', 'front', 'third'] as const) {
       const angles = viewAngles(this.movement, view);
       this.cameras.set(view, fitCamera(angles, points, this.options.width, this.options.height, this.options.margin));
@@ -313,6 +395,32 @@ export class Figure {
 
   private cameraFor(view: ViewName): Camera {
     return this.cameras.get(view)!;
+  }
+
+  /** Camera of the tab plus what the user added to it */
+  private camera(now: number): Camera {
+    const base = this.currentCamera(now);
+    const { orbit } = this;
+    if (!orbit?.free) {
+      this.turned = 0;
+      return base;
+    }
+    const { width, height, margin } = this.options;
+    const view = { yaw: base.yaw + orbit.yaw, pitch: base.pitch + orbit.pitch };
+    const around = Math.abs(((((orbit.yaw + 180) % 360) + 360) % 360) - 180);
+    this.turned = smoothstep(6, 24, Math.hypot(around, orbit.pitch));
+    if (this.fitted?.yaw !== view.yaw || this.fitted?.pitch !== view.pitch) {
+      this.outline ??= outermost(this.framed);
+      const straight = orbit.yaw === 0 && orbit.pitch === 0;
+      this.fitted = straight ? base : fitCamera(view, this.outline, width, height, margin);
+    }
+    const fit = this.fitted!;
+    // Zoomed in, the view can move around the stage but never leave it
+    const { right, up } = screenAxes(view);
+    const room = Math.max(0, 1 - 1 / orbit.zoom) / fit.zoom / 2;
+    const across = clamp(dot(orbit.focus, right), -width * room, width * room);
+    const along = clamp(dot(orbit.focus, up), -height * room, height * room);
+    return { ...view, zoom: fit.zoom * orbit.zoom, center: offset(fit.center, right, across, up, along, up, 0) };
   }
 
   private currentCamera(now: number): Camera {
@@ -413,6 +521,8 @@ export class Figure {
   private drawGear(skeleton: Skeleton, lens: Lens): void {
     const hands = Math.min(this.layers.get('armL')!.depth, this.layers.get('armR')!.depth);
     for (const { gear, parts } of this.gear) {
+      const large = gear.kind === 'box' || gear.kind === 'pad';
+      const cover = large && this.turned > 0 ? this.coverOf(gear, skeleton, lens) : null;
       if (gear.kind === 'dumbbells') this.drawDumbbells(skeleton, gear, lens);
       gearParts(gear, skeleton).forEach((part: GearPart, i) => {
         const { path, layer } = parts[i];
@@ -421,9 +531,38 @@ export class Figure {
           this.put(path, 'd', linePath(part.line, lens));
           this.put(path, 'stroke-width', ((LINE_WIDTH[part.style] ?? 2) * lens.zoom).toFixed(1));
         }
-        layer.depth = (part.depth === 'hands' ? hands : lens.project(part.depth).depth) + (part.bias ?? 0);
+        if (large) this.put(path, 'opacity', (1 - 0.86 * this.turned * (cover?.hides ?? 0)).toFixed(2));
+        const depth = cover?.depth ?? (part.depth === 'hands' ? hands : lens.project(part.depth).depth);
+        layer.depth = depth + (part.bias ?? 0);
       });
     }
+  }
+
+  /**
+   * Seen from any side, a wall or a bench goes behind every limb that is on the viewer's side of it.
+   * `hides` tells how much it stands between the viewer and the trunk, so that it can fade.
+   */
+  private coverOf(gear: Gear, skeleton: Skeleton, lens: Lens): { depth: number; hides: number } {
+    const { joints } = skeleton;
+    const ahead = (point: V3) => dot(sub(closestOn(gear, point) ?? point, point), lens.toViewer);
+    let behindAll = Infinity;
+    let beforeAll = -Infinity;
+    for (const [id, middle] of [
+      ['torso', mix3(joints.neck, joints.pelvis, 0.5)],
+      ['head', joints.head],
+      ['armL', joints.elbowL],
+      ['armR', joints.elbowR],
+      ['legL', joints.kneeL],
+      ['legR', joints.kneeR],
+    ] as const) {
+      const { depth } = this.layers.get(id)!;
+      beforeAll = Math.max(beforeAll, depth);
+      if (ahead(middle) <= 0) behindAll = Math.min(behindAll, depth);
+    }
+    return {
+      depth: behindAll < Infinity ? behindAll - 0.1 : beforeAll + 5,
+      hides: smoothstep(1, 7, ahead(mix3(joints.neck, joints.pelvis, 0.5))),
+    };
   }
 
   private drawDumbbells(skeleton: Skeleton, gear: Extract<Gear, { kind: 'dumbbells' }>, lens: Lens): void {

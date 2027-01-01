@@ -141,6 +141,15 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, MovementPlayerProps>(
     );
     useImperativeHandle(ref, () => ({ showPhase }), [showPhase]);
 
+    /** Every tab opens on its own camera; touching the current one goes back to it */
+    const selectTab = (next: Tab) => {
+      if (next === tab) playback.orbit.reset(!prefersReducedMotion());
+      else {
+        playback.orbit.clear();
+        setTab(next);
+      }
+    };
+
     const { lying } = movement;
     const mistake = coaching.detailedMistakes[movement.fault.mistake];
     const halves = [
@@ -161,6 +170,8 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, MovementPlayerProps>(
                   guides={false}
                   size={lying ? 'wide-half' : 'tall-half'}
                   faulty={faulty}
+                  freeCamera
+                  cameraButton={faulty}
                   label={faulty ? 'Erreur fréquente animée' : 'Exécution correcte animée'}
                 />
                 <figcaption className="flex items-start gap-2 bg-surface p-3 text-sub text-ink-2">
@@ -183,6 +194,7 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, MovementPlayerProps>(
               view={tab}
               guides={guides}
               size={lying ? 'lying' : 'upright'}
+              freeCamera
               label="Démonstration animée de l’exercice"
             />
             <CuePill cue={coaching.detailedSteps[phase].breath} dotRef={dotRef} />
@@ -260,7 +272,7 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, MovementPlayerProps>(
           label="Angle de vue"
           size="sm"
           value={tab}
-          onChange={setTab}
+          onChange={selectTab}
           options={[
             { value: 'side', label: 'Profil' },
             { value: 'front', label: movement.fromBehind ? 'Dos' : 'Face' },

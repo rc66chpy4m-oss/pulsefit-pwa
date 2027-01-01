@@ -1,5 +1,5 @@
 import type { V3 } from './types';
-import { RAD, mix, mix3, sub } from './vec';
+import { RAD, mix, mix3, offset, sub } from './vec';
 
 export interface Camera {
   /** 0 = profile, 90 = facing the person */
@@ -26,6 +26,8 @@ export interface Lens {
   toViewer: V3;
   zoom: number;
 }
+
+const ORIGIN: V3 = [0, 0, 0];
 
 /** Long lens: a hint of perspective without distorting joint angles */
 const DISTANCE = 900;
@@ -55,6 +57,13 @@ export function createLens(camera: Camera, width: number, height: number): Lens 
   };
 }
 
+/** What is right and up on screen, as directions in the world */
+export function screenAxes({ yaw, pitch }: { yaw: number; pitch: number }): { right: V3; up: V3 } {
+  const [cy, sy] = [Math.cos(yaw * RAD), Math.sin(yaw * RAD)];
+  const [cp, sp] = [Math.cos(pitch * RAD), Math.sin(pitch * RAD)];
+  return { right: [cy, 0, -sy], up: [-sp * sy, cp, -sp * cy] };
+}
+
 export const mixCamera = (a: Camera, b: Camera, t: number): Camera => ({
   yaw: mix(a.yaw, b.yaw, t),
   pitch: mix(a.pitch, b.pitch, t),
@@ -73,17 +82,9 @@ export function fitCamera(
   height: number,
   margin: { top: number; side: number; bottom: number }
 ): Camera {
-  const cy = Math.cos(view.yaw * RAD);
-  const sy = Math.sin(view.yaw * RAD);
-  const cp = Math.cos(view.pitch * RAD);
-  const sp = Math.sin(view.pitch * RAD);
+  const { right, up } = screenAxes(view);
   let [midX, midY, zoom] = [0, 0, 1];
-  // Screen right and screen up, expressed in world space
-  const camera = (): Camera => ({
-    ...view,
-    zoom,
-    center: [midX * cy + midY * sp * sy, -midY * cp, -midX * sy + midY * sp * cy],
-  });
+  const camera = (): Camera => ({ ...view, zoom, center: offset(ORIGIN, right, midX, up, -midY, up, 0) });
 
   for (let pass = 0; pass < 4; pass++) {
     const lens = createLens(camera(), 0, 0);

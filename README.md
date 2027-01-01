@@ -6,7 +6,7 @@
 
 - **Onboarding adaptatif en 7 étapes** : identité & temps assis, expérience & objectifs, benchmarks max + exercices libres, bilan mobilité & articulations sensibles, matériel maison & **Mode Silencieux (zéro saut)**, planning + autres sports + récupération, et repère privé « Photo Jour 1 » (100 % hors du site).
 - **Bibliothèque de 196 exercices** (90 sans matériel, 106 avec) : recherche instantanée, filtres par matériel, groupe musculaire, niveau et mode silencieux, substitutions 1-clic (plus facile / plus dur / doux articulations).
-- **Un tutoriel animé propre à chaque exercice** : mannequin 3D dessiné en SVG (zéro image externe), muscles actifs, respiration, 3 angles de vue, comparaison « Bon / Erreur », vitesses 0,5× à 1,5×, pause automatique hors écran et respect de « Réduire les animations ».
+- **Un tutoriel animé propre à chaque exercice** : mannequin 3D dessiné en SVG (zéro image externe), muscles actifs, respiration, 3 angles de vue et caméra libre à 360° (glisser, pincer ou molette, double-tap pour réinitialiser), comparaison « Bon / Erreur », vitesses 0,5× à 1,5×, pause automatique hors écran et respect de « Réduire les animations ».
 - **Moteur de recommandation explicable** : chaque réponse influence réellement les exercices, l'échauffement, le volume, les repos et la répartition autour de tes autres sports.
 - **Surcharge progressive automatique** après chaque séance via évaluation RPE (`Trop facile`, `Parfait`, `Difficile`, `Échec`).
 - **Écran de séance actif fiable sur iOS** :

@@ -1,7 +1,7 @@
 import type { Ball } from './anatomy';
 import type { Skeleton } from './skeleton';
 import type { Anchor, Gear, JointName, Side, V3 } from './types';
-import { add, clamp, cross, mix3, mul, offset, sub, unit } from './vec';
+import { add, clamp, cross, dot, mix3, mul, offset, sub, unit } from './vec';
 
 export type PartStyle = 'metal' | 'weight' | 'plate' | 'pad' | 'pad-top' | 'band' | 'cable' | 'strap' | 'handle';
 
@@ -117,6 +117,18 @@ function box(min: V3, max: V3): GearPart[] {
     { style: 'pad', solid: corners, depth: center, bias: -4 },
     { style: 'pad-top', solid: corners.filter((corner) => corner.at[1] === max[1]), depth: center, bias: -3.9 },
   ];
+}
+
+/** Point of a wall, bench or table closest to the body. null = too thin to hide anything */
+export function closestOn(gear: Gear, point: V3): V3 | null {
+  if (gear.kind === 'box') {
+    return [0, 1, 2].map((i) => clamp(point[i], gear.min[i], gear.max[i])) as unknown as V3;
+  }
+  if (gear.kind !== 'pad') return null;
+  const along = sub(gear.to, gear.from);
+  const t = clamp(dot(sub(point, gear.from), along) / Math.max(1e-6, dot(along, along)), 0, 1);
+  const on = mix3(gear.from, gear.to, t);
+  return [on[0], on[1], clamp(point[2], on[2] - gear.half, on[2] + gear.half)];
 }
 
 /** Pieces of one item for the current pose. Their number never changes for a given item. */

@@ -1,4 +1,5 @@
 import type { Figure, Frame } from './figure';
+import { Orbit } from './orbit';
 import { onTick } from './ticker';
 import { totalSeconds } from './timeline';
 import type { Movement } from './types';
@@ -10,6 +11,8 @@ import type { Movement } from './types';
 export class Playback {
   progress = 0;
   onFrame?: (frame: Frame, progress: number) => void;
+  /** Camera moves made by the user, common to all figures */
+  readonly orbit = new Orbit();
 
   private readonly cycleMs: number;
   private readonly alternate: boolean;
@@ -23,10 +26,12 @@ export class Playback {
   constructor(movement: Movement) {
     this.cycleMs = totalSeconds(movement) * 1000;
     this.alternate = Boolean(movement.alternate);
+    this.orbit.onChange = () => this.sync();
   }
 
   attach(figure: Figure): () => void {
     this.figures.add(figure);
+    figure.follow(this.orbit);
     this.report(figure.render(this.progress, this.mirrored));
     this.sync();
     return () => {
@@ -60,7 +65,7 @@ export class Playback {
 
   private get needed(): boolean {
     if (!this.visible || this.figures.size === 0) return false;
-    return this.playing || [...this.figures].some((figure) => figure.moving);
+    return this.playing || this.orbit.active || [...this.figures].some((figure) => figure.moving);
   }
 
   private sync(): void {
@@ -77,6 +82,7 @@ export class Playback {
       if (next >= 1 && this.alternate) this.mirrored = !this.mirrored;
       this.progress = next % 1;
     }
+    this.orbit.step(deltaMs);
     this.draw();
     this.sync();
   };
