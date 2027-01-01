@@ -1,5 +1,5 @@
-import { ANKLE } from './skeleton';
-import type { Angles, Fault, Four, Gear, JointName, Limb, MoveSpec, PhaseKind, Pose, Reach, V3, ViewName } from './types';
+import { ANKLE, mixPose } from './skeleton';
+import type { Angles, Fault, Four, Gear, JointName, Limb, MoveSpec, PhaseKind, Pose, Reach, Side, V3, ViewName } from './types';
 import { RAD } from './vec';
 
 /* ---------- Rhythms ---------- */
@@ -147,6 +147,57 @@ export const prone = (arms: Pose['arms'], lift = 0, legs = 0): Pose => ({
   foot: 62,
 });
 
+/** On the back with the lower back flat and the chest raised by `lift` degrees. Legs: swing 90 = vertical thighs. */
+export const onBack = (lift: number, arms: Pose['arms'], legs: Pose['legs'], foot: Pose['foot'] = 30): Pose => ({
+  pelvis: [0, 10, 0],
+  lean: -90 + lift / 2,
+  curve: lift,
+  neck: 6,
+  arms,
+  legs,
+  foot,
+});
+
+/** Hands under the shoulders, knees under the hips */
+export const KNEELING_LEG: Angles = { swing: 81, bend: 90 };
+export const ALL_FOURS: Pose = {
+  pelvis: [0, 49, 0],
+  lean: 81,
+  neck: -6,
+  arms: { at: [44.5, 3.5, 17], flat: true, fingers: [1, 0, 0] },
+  legs: KNEELING_LEG,
+  foot: 74,
+};
+
+/** Hanging from a bar, arms long */
+export const hang = (bar: number, width: number, change: Partial<Pose> = {}): Pose => ({
+  pelvis: [-3, bar - 105, 0],
+  lean: 0,
+  neck: -4,
+  arms: { at: [0, bar, width], pole: [0.2, -1, 0.6] },
+  legs: { swing: 5, bend: 9, spread: 1 },
+  foot: 38,
+  ...change,
+});
+
+/** Walking on the spot, as on a treadmill: two poses per step, right foot first */
+export function walk(base: Pose, steps: number, stride = 17, lift = 10, stance = 8): Pose[] {
+  const poses: Pose[] = [];
+  const [x, y] = base.pelvis;
+  const pair = (side: Side, moving: V3, standing: V3, feet: readonly [number, number]): Pick<Pose, 'legs' | 'foot'> => {
+    const other: V3 = [standing[0], standing[1], -standing[2]];
+    return side === 'R'
+      ? { legs: { R: { at: moving }, L: { at: other } }, foot: { R: feet[0], L: feet[1] } }
+      : { legs: { R: { at: standing }, L: { at: [moving[0], moving[1], -moving[2]] } }, foot: { R: feet[1], L: feet[0] } };
+  };
+  for (let i = 0; i < steps; i++) {
+    const side: Side = i % 2 === 0 ? 'R' : 'L';
+    poses.push({ ...base, pelvis: [x, y, 0], ...pair(side, [3, ANKLE + lift, stance], [0, ANKLE, stance], [-16, 0]) });
+    poses.push({ ...base, pelvis: [x, y - 2.5, 0], ...pair(side, [stride, 8, stance], [-stride, 12, stance], [10, -32]) });
+  }
+  return poses;
+}
+
 /** Sitting on the floor, legs straight in front */
 export const SIT: Pose = { pelvis: [0, 11, 0], lean: -3, arms: ARMS_DOWN, legs: { at: [83, 10, 9] }, foot: 78 };
 
@@ -266,6 +317,23 @@ export const arched = ({ mistake = 0, view = 'side', joint = 'waist' }: Options 
   apply: (pose) => ({ ...pose, curve: (pose.curve ?? 0) - degrees }),
 });
 
+/** Lying on the back: the waist lifts off the floor while hands and feet stay at the same height */
+export const backOff = ({ mistake = 0, view = 'side', joint = 'waist' }: Options = {}, degrees = 46): Fault => ({
+  mistake,
+  view,
+  joint,
+  apply: (pose, effort) => {
+    const arch = degrees * effort;
+    const shift = (by: number) => (angles: Angles): Angles => ({ ...angles, swing: angles.swing + by });
+    return {
+      ...pose,
+      curve: (pose.curve ?? 0) - arch,
+      arms: mapAngles(pose.arms, shift(-arch / 2)),
+      legs: mapAngles(pose.legs, shift(arch / 2)),
+    };
+  },
+});
+
 /** Knees collapse inward over planted feet */
 export const kneesIn = ({ mistake = 0, view = 'front', joint = 'kneeR' }: Options = {}, amount = 1.3): Fault => ({
   mistake,
@@ -338,6 +406,12 @@ export const legsOff = ({ mistake = 0, view = 'side', joint = 'kneeR' }: Options
       bend: Math.max(0, (angles.bend ?? 0) + (change.bend ?? 0)),
     })),
   }),
+});
+
+/** Drifts toward a wrong pose as the effort grows */
+export const toward = (options: Required<Options>, wrong: Pose): Fault => ({
+  ...options,
+  apply: (pose, effort) => mixPose(pose, wrong, Math.min(1, effort * 1.1)),
 });
 
 /** Anything specific to one exercise */

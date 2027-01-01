@@ -162,7 +162,7 @@ export function solvePose(pose: Pose): Skeleton {
   const headUp = rotateToward(chest.up, chest.front, pose.neck ?? 0);
   const headFront = rotateToward(chest.front, mul(chest.up, -1), pose.neck ?? 0);
   const head = add(neck, mul(headUp, BONES.neckToHead));
-  const shoulderBase = add(neck, mul(chest.up, -4 + (pose.shrug ?? 0)));
+  const shoulderBase = offset(neck, chest.up, -4 + (pose.shrug ?? 0), chest.front, pose.protract ?? 0, chest.up, 0);
 
   const joints = { head, neck, waist, pelvis } as Record<JointName, V3>;
   const arms = {} as Skeleton['arms'];
@@ -287,9 +287,24 @@ function mixLimb(a: Limb, b: Limb, t: number, fallbackPole: V3): Limb {
   throw new Error('A limb cannot switch between a fixed target and free angles within a movement');
 }
 
-function mixPair<T>(a: Pair<T>, b: Pair<T>, blend: (x: T, y: T) => T): Pair<T> {
-  if (!isPair(a) && !isPair(b)) return blend(a, b);
-  return { L: blend(pick(a, 'L'), pick(b, 'L')), R: blend(pick(a, 'R'), pick(b, 'R')) };
+/** Limb of one side in absolute terms: a shared target is written for the right side */
+function limbOf(pair: Pair<Limb>, side: Side): Limb {
+  const limb = pick(pair, side);
+  if (side === 'R' || isPair(pair) || !isReach(limb)) return limb;
+  return { ...limb, at: limb.on ? limb.at : flipped(limb.at), fingers: limb.fingers && flipped(limb.fingers) };
+}
+
+function mixLimbs(a: Pair<Limb>, b: Pair<Limb>, t: number, fallbackPole: V3): Pair<Limb> {
+  if (!isPair(a) && !isPair(b)) return mixLimb(a, b, t, fallbackPole);
+  return {
+    L: mixLimb(limbOf(a, 'L'), limbOf(b, 'L'), t, fallbackPole),
+    R: mixLimb(limbOf(a, 'R'), limbOf(b, 'R'), t, fallbackPole),
+  };
+}
+
+function mixFeet(a: Pair<number>, b: Pair<number>, t: number): Pair<number> {
+  if (!isPair(a) && !isPair(b)) return mix(a, b, t);
+  return { L: mix(pick(a, 'L'), pick(b, 'L'), t), R: mix(pick(a, 'R'), pick(b, 'R'), t) };
 }
 
 /** Hips travel in a straight line, or on an arc when the body rotates around a fixed point. */
@@ -307,7 +322,7 @@ function mixPelvis(a: Pose, b: Pose, t: number): V3 {
 export function mixPose(a: Pose, b: Pose, t: number): Pose {
   if (t <= 0) return a;
   if (t >= 1) return b;
-  const number = (key: 'tilt' | 'turn' | 'curve' | 'twist' | 'neck' | 'shrug') => mix(a[key] ?? 0, b[key] ?? 0, t);
+  const number = (key: 'tilt' | 'turn' | 'curve' | 'twist' | 'neck' | 'shrug' | 'protract') => mix(a[key] ?? 0, b[key] ?? 0, t);
   return {
     pelvis: mixPelvis(a, b, t),
     pivot: a.pivot,
@@ -318,8 +333,9 @@ export function mixPose(a: Pose, b: Pose, t: number): Pose {
     twist: number('twist'),
     neck: number('neck'),
     shrug: number('shrug'),
-    arms: mixPair(a.arms, b.arms, (x, y) => mixLimb(x, y, t, ELBOW_POLE)),
-    legs: mixPair(a.legs, b.legs, (x, y) => mixLimb(x, y, t, KNEE_POLE)),
-    foot: mixPair(a.foot ?? 0, b.foot ?? 0, (x, y) => mix(x, y, t)),
+    protract: number('protract'),
+    arms: mixLimbs(a.arms, b.arms, t, ELBOW_POLE),
+    legs: mixLimbs(a.legs, b.legs, t, KNEE_POLE),
+    foot: mixFeet(a.foot ?? 0, b.foot ?? 0, t),
   };
 }

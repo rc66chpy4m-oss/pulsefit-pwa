@@ -16,6 +16,7 @@ interface Extra {
 const DOWN = '3s descente – 1s pause – 1s montée';
 const CURL = '2s montée – 1s contraction – 3s descente';
 const PULL = '2s tirage – 1s contraction – 3s retour';
+const RAISE = '2s montée – 1s pause – 3s descente';
 
 function exercise(
   id: string,
@@ -156,5 +157,80 @@ export const MORE_EXERCISES: ExerciseDefinition[] = [
   }),
   exercise('db_reverse_curl', 'Curl inversé haltères', 'pull', ['Avant-bras', 'Biceps'], ['Poignets'], 2, ['dumbbells'], {
     tempo: CURL, avoid: ['wrists'], easier: 'db_hammer_curl', gentle: 'db_hammer_curl',
+  }),
+
+  // --- Épaules, sans matériel (4) ---
+  exercise('scapular_pushup', 'Pompes scapulaires', 'push', ['Épaules', 'Haut du dos'], ['Gainage'], 1, [], {
+    tempo: '2s descente – 1s pause – 2s poussée', avoid: ['wrists'], easier: 'wall_angel', harder: 'standard_pushup', gentle: 'wall_angel',
+  }),
+  exercise('wall_handstand_hold', 'Équilibre contre le mur', 'push', ['Épaules', 'Triceps'], ['Gainage', 'Haut du dos'], 4, [], {
+    timed: true, space: 'living_room', avoid: ['wrists', 'shoulders'], easier: 'pike_pushup', harder: 'handstand_pushup_wall', gentle: 'forearm_plank',
+  }),
+  exercise('wall_walk', 'Marche au mur (wall walk)', 'push', ['Épaules', 'Abdos'], ['Triceps', 'Haut du dos'], 4, [], {
+    tempo: 'Montée et descente pas à pas', space: 'living_room', avoid: ['wrists', 'shoulders'], easier: 'pike_pushup', harder: 'wall_handstand_hold', gentle: 'forearm_plank',
+  }),
+  exercise('handstand_pushup_wall', 'Pompes en équilibre contre le mur', 'push', ['Épaules', 'Triceps'], ['Haut du dos', 'Gainage'], 5, [], {
+    space: 'living_room', avoid: ['wrists', 'shoulders', 'elbows'], easier: 'pike_pushup', gentle: 'incline_pushup',
+  }),
+  // --- Épaules, avec matériel (7) ---
+  exercise('db_arnold_press', 'Développé Arnold haltères', 'push', ['Épaules'], ['Triceps', 'Gainage'], 3, ['dumbbells'], {
+    tempo: '2s montée – 1s haut – 3s descente', avoid: ['shoulders'], easier: 'db_lateral_raise', harder: 'bb_overhead_press', gentle: 'db_overhead_press',
+  }),
+  exercise('db_front_raise', 'Élévations frontales haltères', 'push', ['Épaules avant'], ['Gainage'], 2, ['dumbbells'], {
+    tempo: RAISE, easier: 'band_lateral_raise', harder: 'db_overhead_press',
+  }),
+  exercise('db_reverse_fly', 'Oiseau haltères (arrière d’épaule)', 'pull', ['Épaules arrière', 'Haut du dos'], ['Lombaires'], 2, ['dumbbells'], {
+    tempo: RAISE, avoid: ['lower_back'], easier: 'band_pull_apart', harder: 'db_bent_over_row', gentle: 'band_face_pull',
+  }),
+  exercise('bb_overhead_press', 'Développé militaire barre', 'push', ['Épaules', 'Triceps'], ['Gainage', 'Haut du dos'], 4, ['barbell'], {
+    tempo: '2s montée – 1s haut – 3s descente', avoid: ['shoulders', 'lower_back'], easier: 'db_overhead_press', gentle: 'db_lateral_raise',
+  }),
+  exercise('band_lateral_raise', 'Élévations latérales élastique', 'push', ['Épaules'], ['Haut du dos'], 1, ['bands'], {
+    tempo: '2s montée – 1s pause – 2s descente', harder: 'db_lateral_raise',
+  }),
+  exercise('band_external_rotation', 'Rotation externe élastique', 'push', ['Coiffe des rotateurs'], ['Épaules arrière'], 1, ['bands'], {
+    tempo: '2s ouverture – 1s pause – 2s retour', harder: 'band_face_pull',
+  }),
+  exercise('kb_halo', 'Halo kettlebell', 'push', ['Épaules'], ['Gainage', 'Haut du dos'], 2, ['kettlebell'], {
+    tempo: 'Cercle lent et contrôlé', avoid: ['shoulders'], easier: 'band_external_rotation', harder: 'kb_clean_press',
+  }),
+
+  // --- Abdos & gainage, sans matériel (8) ---
+  exercise('bicycle_crunch', 'Crunch vélo', 'core', ['Obliques', 'Abdos'], ['Hanches'], 2, [], {
+    tempo: '1s à droite – 1s à gauche', easier: 'dead_bug', harder: 'v_up', gentle: 'dead_bug',
+  }),
+  exercise('reverse_crunch', 'Crunch inversé', 'core', ['Abdos'], ['Hanches'], 2, [], {
+    tempo: '2s enroulement – 1s pause – 3s retour', easier: 'dead_bug', harder: 'leg_raises', gentle: 'dead_bug',
+  }),
+  exercise('russian_twist', 'Russian twist', 'core', ['Obliques'], ['Abdos', 'Hanches'], 2, [], {
+    tempo: '1s par rotation', avoid: ['lower_back'], easier: 'bicycle_crunch', harder: 'v_up', gentle: 'side_plank',
+  }),
+  exercise('v_up', 'V-Ups', 'core', ['Abdos', 'Hanches'], ['Quadriceps'], 4, [], {
+    tempo: '1s montée – 1s pause – 2s descente', avoid: ['lower_back'], easier: 'reverse_crunch', gentle: 'hollow_body_hold',
+  }),
+  exercise('plank_shoulder_tap', 'Planche avec touches d’épaule', 'core', ['Gainage', 'Épaules'], ['Obliques', 'Triceps'], 2, [], {
+    tempo: '1s touche – 1s contrôle – 1s retour', avoid: ['wrists'], easier: 'forearm_plank', harder: 'archer_pushup', gentle: 'bird_dog',
+  }),
+  exercise('bear_plank', 'Planche de l’ours', 'core', ['Gainage', 'Quadriceps'], ['Épaules'], 2, [], {
+    timed: true, avoid: ['wrists'], easier: 'bird_dog', harder: 'slow_mountain_climber', gentle: 'bird_dog',
+  }),
+  exercise('one_leg_l_sit', 'L-Sit une jambe', 'core', ['Abdos', 'Hanches'], ['Triceps', 'Quadriceps'], 5, [], {
+    timed: true, avoid: ['wrists'], easier: 'tucked_l_sit', harder: 'parallel_bar_lsit', gentle: 'hollow_body_hold',
+  }),
+  exercise('flutter_kicks', 'Battements de jambes', 'core', ['Abdos', 'Hanches'], ['Quadriceps'], 2, [], {
+    timed: true, avoid: ['lower_back'], easier: 'dead_bug', harder: 'hollow_body_hold', gentle: 'dead_bug',
+  }),
+  // --- Abdos & gainage, avec matériel (4) ---
+  exercise('kb_suitcase_carry', 'Marche valise kettlebell', 'core', ['Obliques', 'Avant-bras'], ['Gainage', 'Fessiers'], 2, ['kettlebell'], {
+    timed: true, tempo: 'Marche lente et droite', space: 'living_room', easier: 'side_plank', harder: 'db_farmers_walk',
+  }),
+  exercise('band_woodchop', 'Bûcheron élastique', 'core', ['Obliques'], ['Abdos', 'Épaules'], 2, ['bands'], {
+    tempo: '1s tirage – 1s contraction – 2s retour', easier: 'band_pallof_press', harder: 'russian_twist', gentle: 'band_pallof_press',
+  }),
+  exercise('toes_to_bar', 'Pieds à la barre', 'core', ['Abdos', 'Hanches'], ['Avant-bras', 'Grand dorsal'], 5, ['pullup_bar'], {
+    tempo: '2s montée – 1s pause – 3s descente', avoid: ['shoulders'], easier: 'hanging_leg_raise', gentle: 'hanging_knee_raise',
+  }),
+  exercise('cable_crunch', 'Crunch à la poulie', 'core', ['Abdos'], ['Obliques'], 2, ['gym_machines'], {
+    tempo: '2s enroulement – 1s contraction – 3s retour', easier: 'reverse_crunch', harder: 'hanging_knee_raise',
   }),
 ];

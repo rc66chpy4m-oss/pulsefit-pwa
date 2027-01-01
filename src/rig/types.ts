@@ -53,6 +53,8 @@ export interface Pose {
   neck?: number;
   /** Shoulder height in cm, + = shrugged */
   shrug?: number;
+  /** Shoulder blades in cm, + = spread apart (shoulders forward), - = squeezed together */
+  protract?: number;
   arms: Pair<Limb>;
   legs: Pair<Limb>;
   /** Planted foot: pitch of the sole from the floor. Free foot: how far the toes point. */
@@ -72,6 +74,7 @@ export type Gear =
   /** One dumbbell in both hands, hanging from the palms */
   | { kind: 'dumbbell'; along: 'trunk' | 'forearm' }
   | { kind: 'barbell'; on: 'hands' | 'back' | 'front' | 'hips'; plate?: number }
+  /** `rack` hangs while the forearm points down, then rolls onto it: swings, cleans, presses */
   | { kind: 'kettlebell'; hold: 'hang' | 'rack' | 'horns'; side?: Side }
   | { kind: 'band' | 'cable' | 'strap'; through: Anchor[] }
   /** `held` keeps it behind the hands that wrap around it */

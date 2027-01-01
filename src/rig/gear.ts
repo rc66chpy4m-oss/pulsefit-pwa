@@ -1,7 +1,7 @@
 import type { Ball } from './anatomy';
 import type { Skeleton } from './skeleton';
 import type { Anchor, Gear, JointName, Side, V3 } from './types';
-import { add, cross, mix3, mul, offset, sub, unit } from './vec';
+import { add, clamp, cross, mix3, mul, offset, sub, unit } from './vec';
 
 export type PartStyle = 'metal' | 'weight' | 'plate' | 'pad' | 'pad-top' | 'band' | 'cable' | 'strap' | 'handle';
 
@@ -77,8 +77,10 @@ function kettlebell(gear: Extract<Gear, { kind: 'kettlebell' }>, s: Skeleton): G
   const sign = side === 'L' ? -1 : 1;
   let toBell: V3;
   if (gear.hold === 'rack') {
-    // Rests on the outside of the forearm
-    toBell = unit(offset(mul(arm.lower, -0.75), chest.right, sign * 0.75, chest.front, 0.35, chest.up, 0));
+    // Rests on the outside of the forearm once it points up, hangs from the hand before that
+    const resting = unit(offset(mul(arm.lower, -0.75), chest.right, sign * 0.75, chest.front, 0.35, chest.up, 0));
+    const t = clamp((arm.lower[1] + 0.7) / 0.9, 0, 1);
+    toBell = unit(mix3(arm.lower, resting, t * t * (3 - 2 * t)));
   } else if (gear.hold === 'horns') {
     toBell = unit(offset(mul(chest.up, 1), chest.front, 0.25, chest.up, 0, chest.up, 0));
   } else {
