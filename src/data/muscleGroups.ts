@@ -58,6 +58,7 @@ export const EQUIPMENT_LABELS: Record<EquipmentItem, string> = {
   bench: 'Banc',
   barbell: 'Barre',
   mat: 'Tapis',
+  gym_machines: 'Machine / poulie',
 };
 
 export type GearFilterId =
@@ -68,7 +69,8 @@ export type GearFilterId =
   | 'bands'
   | 'kettlebell'
   | 'barbell_bench'
-  | 'home';
+  | 'home'
+  | 'machines';
 
 export const GEAR_FILTERS: ReadonlyArray<{ id: GearFilterId; label: string; items: EquipmentItem[] }> = [
   { id: 'pullup_bar', label: 'Barre traction', items: ['pullup_bar'] },
@@ -79,6 +81,7 @@ export const GEAR_FILTERS: ReadonlyArray<{ id: GearFilterId; label: string; item
   { id: 'kettlebell', label: 'Kettlebell', items: ['kettlebell'] },
   { id: 'barbell_bench', label: 'Barre/Banc', items: ['barbell', 'bench'] },
   { id: 'home', label: 'Chaise, table, serviette', items: ['chair', 'table', 'towel'] },
+  { id: 'machines', label: 'Machines & poulies', items: ['gym_machines'] },
 ];
 
 export function needsGear(exercise: ExerciseDefinition): boolean {

@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { cx } from '../lib/cx';
 import { prefersReducedMotion } from '../lib/motion';
-import { Figure, ViewName } from './figure';
+import { Figure } from './figure';
 import type { Playback } from './playback';
-import type { Movement } from './types';
+import type { Movement, ViewName } from './types';
 
 export type StageSize = 'lying' | 'upright' | 'compact' | 'wide-half' | 'tall-half';
 

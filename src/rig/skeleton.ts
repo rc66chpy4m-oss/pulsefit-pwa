@@ -129,7 +129,14 @@ function swingLimb(root: V3, angles: Angles, frame: Frame, sign: number, foldSig
 const inFrame = (frame: Frame, v: V3, sign: number): V3 =>
   offset(mul(frame.front, v[0]), frame.up, v[1], frame.right, v[2] * sign, frame.up, 0);
 
-const mirrored = (at: V3, sign: number, shared: boolean): V3 => (shared && sign < 0 ? [at[0], at[1], -at[2]] : at);
+const flipped = (v: V3): V3 => [v[0], v[1], -v[2]];
+
+/** World position of a fixed hand or foot */
+function targetOf(reach: Reach, sign: number, shared: boolean, neck: V3, chest: Frame, pelvis: V3, hips: Frame): V3 {
+  if (reach.on === 'chest') return add(neck, inFrame(chest, reach.at, sign));
+  if (reach.on === 'hips') return add(pelvis, inFrame(hips, reach.at, sign));
+  return shared && sign < 0 ? flipped(reach.at) : reach.at;
+}
 
 const flexion = (upper: V3, lower: V3): number =>
   Math.acos(clamp(upper[0] * lower[0] + upper[1] * lower[1] + upper[2] * lower[2], -1, 1)) / RAD;
@@ -169,11 +176,22 @@ export function solvePose(pose: Pose): Skeleton {
     const flat = isReach(arm) && Boolean(arm.flat);
     const armLower = flat ? BONES.forearm : BONES.forearm + BONES.hand;
     const a = isReach(arm)
-      ? reachTarget(shoulder, mirrored(arm.at, sign, !isPair(pose.arms)), inFrame(chest, arm.pole ?? ELBOW_POLE, sign), BONES.upperArm, armLower)
+      ? reachTarget(
+          shoulder,
+          targetOf(arm, sign, !isPair(pose.arms), neck, chest, pelvis, hips),
+          inFrame(chest, arm.pole ?? ELBOW_POLE, sign),
+          BONES.upperArm,
+          armLower
+        )
       : swingLimb(shoulder, arm, chest, sign, 1, BONES.upperArm, armLower);
     const wrist = add(a.mid, mul(a.lower, BONES.forearm));
     // Flat hands point the way the head points, flattened on the surface
-    const handDir = flat ? unit([chest.up[0], 0, chest.up[2]], body.front) : a.lower;
+    const fingers = isReach(arm) ? arm.fingers : undefined;
+    const handDir = !flat
+      ? a.lower
+      : fingers
+        ? unit(sign < 0 && !isPair(pose.arms) ? flipped(fingers) : fingers)
+        : unit([chest.up[0], 0, chest.up[2]], body.front);
     joints[`shoulder${side}`] = shoulder;
     joints[`elbow${side}`] = a.mid;
     joints[`wrist${side}`] = wrist;
@@ -184,7 +202,13 @@ export function solvePose(pose: Pose): Skeleton {
     const hip = add(pelvis, mul(hips.right, sign * BONES.hipHalf));
     const planted = isReach(leg);
     const l = planted
-      ? reachTarget(hip, mirrored(leg.at, sign, !isPair(pose.legs)), inFrame(hips, leg.pole ?? KNEE_POLE, sign), BONES.thigh, BONES.shin)
+      ? reachTarget(
+          hip,
+          targetOf(leg, sign, !isPair(pose.legs), neck, chest, pelvis, hips),
+          inFrame(hips, leg.pole ?? KNEE_POLE, sign),
+          BONES.thigh,
+          BONES.shin
+        )
       : swingLimb(hip, leg, hips, sign, -1, BONES.thigh, BONES.shin);
 
     // Front of the shin: where the toes point when the ankle is at 90 degrees
@@ -213,11 +237,44 @@ export function solvePose(pose: Pose): Skeleton {
   return { joints, chest, hips, headUp, headFront, arms, legs };
 }
 
+/* ---------- Other side ---------- */
+
+function swapSides(pair: Pair<Limb>): Pair<Limb> {
+  if (!isPair(pair)) return pair;
+  // Positions given for one side are absolute; those relative to the trunk already point outward
+  const flip = (limb: Limb): Limb =>
+    isReach(limb)
+      ? { ...limb, at: limb.on ? limb.at : flipped(limb.at), fingers: limb.fingers && flipped(limb.fingers) }
+      : limb;
+  return { L: flip(pair.R), R: flip(pair.L) };
+}
+
+/** Same pose done with the other side */
+export function mirrorPose(pose: Pose): Pose {
+  const foot = pose.foot ?? 0;
+  return {
+    ...pose,
+    pelvis: flipped(pose.pelvis),
+    tilt: -(pose.tilt ?? 0),
+    turn: -(pose.turn ?? 0),
+    twist: -(pose.twist ?? 0),
+    arms: swapSides(pose.arms),
+    legs: swapSides(pose.legs),
+    foot: isPair(foot) ? { L: foot.R, R: foot.L } : foot,
+  };
+}
+
 /* ---------- Blending key poses ---------- */
 
 function mixLimb(a: Limb, b: Limb, t: number, fallbackPole: V3): Limb {
   if (isReach(a) && isReach(b)) {
-    return { at: mix3(a.at, b.at, t), pole: mix3(a.pole ?? fallbackPole, b.pole ?? fallbackPole, t), flat: a.flat };
+    if (a.on !== b.on) throw new Error('A fixed hand or foot cannot change its reference within a movement');
+    return {
+      ...a,
+      at: mix3(a.at, b.at, t),
+      pole: mix3(a.pole ?? fallbackPole, b.pole ?? fallbackPole, t),
+      fingers: a.fingers && b.fingers ? mix3(a.fingers, b.fingers, t) : a.fingers,
+    };
   }
   if (!isReach(a) && !isReach(b)) {
     return {

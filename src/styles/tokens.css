@@ -53,7 +53,10 @@
   --fig-muscle: 14 182 222;
   --fig-muscle-2: 104 146 224;
   --fig-gear: 150 158 174;
-  --fig-weight: 84 92 109;
+  --fig-weight: 92 101 120;
+  --fig-band: 236 170 92;
+  --fig-pad: 52 58 72;
+  --fig-pad-top: 66 73 90;
   --fig-ground: 36 40 50;
 }
 
@@ -97,5 +100,8 @@
   --fig-muscle-2: 88 128 218;
   --fig-gear: 120 128 145;
   --fig-weight: 66 74 92;
+  --fig-band: 206 122 30;
+  --fig-pad: 198 204 215;
+  --fig-pad-top: 214 219 228;
   --fig-ground: 230 233 239;
 }

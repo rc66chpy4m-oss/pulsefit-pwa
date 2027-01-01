@@ -52,7 +52,8 @@ export type EquipmentItem =
   | 'bench'
   | 'barbell'
   | 'bands'
-  | 'mat';
+  | 'mat'
+  | 'gym_machines';
 export type SpaceAvailable = 'small_room' | 'living_room' | 'large_outdoor';
 export type TimeOfDay = 'morning' | 'midday' | 'evening';
 export type SleepHours = 'under_6h' | '6_7h' | '7_8h' | 'over_8h';
@@ -217,6 +218,7 @@ export type MuscleZone =
   | 'obliques'
   | 'glutes'
   | 'quads'
+  | 'adductors'
   | 'hamstrings'
   | 'calves'
   | 'hips'
@@ -397,14 +399,14 @@ export interface ExerciseDefinition {
   mobilityTargets?: Array<keyof MobilityAssessment>;
   isTimed: boolean;
   tempo: string;
-  breathing: string;
-  startingPosition: string;
-  steps: string[];
-  mistakes: string[];
+  breathing?: string;
+  startingPosition?: string;
+  steps?: string[];
+  mistakes?: string[];
   easierId?: string;
   harderId?: string;
   jointFriendlyId?: string;
-  diagramKey: DiagramKey;
+  diagramKey?: DiagramKey;
   defaultUnitLabel?: string;
 }
 

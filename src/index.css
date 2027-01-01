@@ -329,7 +329,8 @@
 
 /* The outline in the stage color separates overlapping limbs; it is painted under the fill */
 .fig-base,
-.fig-gear,
+.fig-metal,
+.fig-pad,
 .fig-weight {
   stroke: rgb(var(--fig-stage));
   stroke-width: 2.6;
@@ -357,9 +358,38 @@
   fill: rgb(var(--fig-muscle-2));
 }
 
-.fig-gear,
-.fig-handle {
+.fig-metal,
+.fig-grip {
   fill: rgb(var(--fig-gear));
+}
+
+.fig-band,
+.fig-cable,
+.fig-strap,
+.fig-handle {
+  fill: none;
+  stroke: rgb(var(--fig-gear));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fig-band {
+  stroke: rgb(var(--fig-band));
+}
+
+/* See-through, so the near plate never hides the hands or the back */
+.fig-plate {
+  fill: rgb(var(--fig-weight) / 0.38);
+  stroke: rgb(var(--fig-weight));
+  stroke-width: 2;
+}
+
+.fig-pad {
+  fill: rgb(var(--fig-pad));
+}
+
+.fig-pad-top {
+  fill: rgb(var(--fig-pad-top));
 }
 
 .fig-weight {

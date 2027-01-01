@@ -1,7 +1,9 @@
 import { ExerciseDefinition } from '../types';
 import { EQUIPMENT_EXERCISES } from './exercisesEquipment';
+import { MORE_EXERCISES } from './exercisesPlus';
 
-export const EXERCISES: ExerciseDefinition[] = [
+/** Les 100 exercices d'origine, dans leur ordre d'origine : le générateur de programmes en dépend. */
+export const CORE_EXERCISES: ExerciseDefinition[] = [
   // =========================
   // POUSSÉE (11 exercices)
   // =========================
@@ -1594,6 +1596,9 @@ export const EXERCISES: ExerciseDefinition[] = [
   },
   ...EQUIPMENT_EXERCISES,
 ];
+
+/** Toute la bibliothèque */
+export const EXERCISES: ExerciseDefinition[] = [...CORE_EXERCISES, ...MORE_EXERCISES];
 
 export const EXERCISE_MAP: Record<string, ExerciseDefinition> = Object.fromEntries(
   EXERCISES.map((ex) => [ex.id, ex])

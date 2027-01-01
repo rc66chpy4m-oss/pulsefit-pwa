@@ -3,11 +3,12 @@ import { Check, Eye, EyeOff, Pause, Play, X } from 'lucide-react';
 import { cx } from '../lib/cx';
 import { prefersReducedMotion } from '../lib/motion';
 import { RigStage } from '../rig/RigStage';
-import type { Frame, ViewName } from '../rig/figure';
+import type { Frame } from '../rig/figure';
 import { getMovement } from '../rig/moves';
 import { Playback } from '../rig/playback';
 import { phaseStarts, totalSeconds } from '../rig/timeline';
-import type { Movement, Phase } from '../rig/types';
+import type { Movement, PhaseKind, ViewName } from '../rig/types';
+import type { ExerciseCoachingGuide, ExerciseDefinition } from '../types';
 import { IconButton } from '../ui/Button';
 import { Chip, Segmented } from '../ui/Controls';
 import { ExerciseDiagram } from './ExerciseDiagram';
@@ -19,7 +20,8 @@ export interface ExercisePlayerHandle {
 }
 
 interface ExercisePlayerProps {
-  exerciseId: string;
+  exercise: ExerciseDefinition;
+  coaching: ExerciseCoachingGuide;
   onPhaseChange?: (index: number) => void;
 }
 
@@ -64,21 +66,21 @@ const BreathDot: React.FC<{ dotRef: React.Ref<HTMLSpanElement> }> = ({ dotRef })
   </span>
 );
 
-const CuePill: React.FC<{ phase: Phase; dotRef: React.Ref<HTMLSpanElement> }> = ({ phase, dotRef }) => (
+const CuePill: React.FC<{ cue: string; dotRef: React.Ref<HTMLSpanElement> }> = ({ cue, dotRef }) => (
   <span className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-2 rounded-full bg-surface/90 py-1 pl-2 pr-3 text-sub font-medium text-ink shadow-card">
     <BreathDot dotRef={dotRef} />
-    {phase.cue}
+    {cue}
   </span>
 );
 
 /** Two short lines in the corner: a pill would cover the head of a standing figure at this size */
-const CueCaption: React.FC<{ phase: Phase; dotRef: React.Ref<HTMLSpanElement> }> = ({ phase, dotRef }) => (
+const CueCaption: React.FC<{ cue: string; detail: string; dotRef: React.Ref<HTMLSpanElement> }> = ({ cue, detail, dotRef }) => (
   <span className="pointer-events-none absolute left-3.5 top-3 max-w-[38%] text-left text-sub">
     <span className="flex items-center gap-2 font-semibold text-ink">
       <BreathDot dotRef={dotRef} />
-      {phase.label}
+      {cue}
     </span>
-    <span className="mt-0.5 block text-ink-2">{phase.cue}</span>
+    <span className="tnum mt-0.5 block text-ink-2">{detail}</span>
   </span>
 );
 
@@ -86,11 +88,17 @@ const breathScale = (frame: Frame): string => `scale(${(0.4 + 0.6 * frame.breath
 
 const ANGLE_LABELS = { elbow: 'Coude', knee: 'Genou', hip: 'Hanche' } as const;
 
-const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; onPhaseChange?: (index: number) => void }>(
-  ({ movement, onPhaseChange }, ref) => {
+interface MovementPlayerProps {
+  movement: Movement;
+  coaching: ExerciseCoachingGuide;
+  onPhaseChange?: (index: number) => void;
+}
+
+const MovementPlayer = forwardRef<ExercisePlayerHandle, MovementPlayerProps>(
+  ({ movement, coaching, onPhaseChange }, ref) => {
     const [playing, setPlaying] = useState(() => !prefersReducedMotion());
     const [speed, setSpeed] = useState<Speed>(1);
-    const [tab, setTab] = useState<Tab>('side');
+    const [tab, setTab] = useState<Tab>(movement.bestView ?? 'side');
     const [guides, setGuides] = useState(true);
     const [phase, setPhase] = useState(0);
     const phaseRef = useRef(-1);
@@ -100,7 +108,12 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
 
     const timing = useMemo(() => {
       const total = totalSeconds(movement);
-      return phaseStarts(movement).map((start, i) => ({ start, share: movement.phases[i].seconds / total }));
+      return phaseStarts(movement).map((start, i) => {
+        const { seconds, path } = movement.phases[i];
+        const share = seconds / total;
+        // Frozen on a movement, show it well under way; on a hold, the position itself
+        return { start, share, still: start + share * (path.length > 0 ? 0.6 : 0.02) };
+      });
     }, [movement]);
 
     const handleFrame = (frame: Frame, progress: number) => {
@@ -124,22 +137,23 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
     const showPhase = useCallback(
       (index: number) => {
         setPlaying(false);
-        playback.seek(timing[index].start + 1e-6);
+        playback.seek(timing[index].still);
       },
       [playback, timing]
     );
     useImperativeHandle(ref, () => ({ showPhase }), [showPhase]);
 
-    const lyingDown = Math.abs(movement.start.lean) > 50;
+    const { lying } = movement;
+    const mistake = coaching.detailedMistakes[movement.fault.mistake];
     const halves = [
-      { faulty: false, title: 'Juste', icon: Check, tone: 'bg-ok/15 text-ok-ink', text: movement.fault.good },
-      { faulty: true, title: 'Erreur', icon: X, tone: 'bg-danger/15 text-danger-ink', text: movement.fault.bad },
+      { faulty: false, title: 'Juste', icon: Check, tone: 'bg-ok/15 text-ok-ink', text: mistake.correction },
+      { faulty: true, title: 'Erreur', icon: X, tone: 'bg-danger/15 text-danger-ink', text: mistake.mistake },
     ];
 
     return (
       <div ref={rootRef} className="space-y-3">
         {tab === 'compare' ? (
-          <div className={cx('grid gap-2.5', !lyingDown && 'grid-cols-2')}>
+          <div className={cx('grid gap-2.5', !lying && 'grid-cols-2')}>
             {halves.map(({ faulty, title, icon: Icon, tone, text }) => (
               <figure key={title} className="hairline overflow-hidden rounded-card bg-stage">
                 <RigStage
@@ -147,7 +161,7 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
                   playback={playback}
                   view={movement.fault.view}
                   guides={false}
-                  size={lyingDown ? 'wide-half' : 'tall-half'}
+                  size={lying ? 'wide-half' : 'tall-half'}
                   faulty={faulty}
                   label={faulty ? 'Erreur fréquente animée' : 'Exécution correcte animée'}
                 />
@@ -170,10 +184,10 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
               playback={playback}
               view={tab}
               guides={guides}
-              size={lyingDown ? 'lying' : 'upright'}
+              size={lying ? 'lying' : 'upright'}
               label="Démonstration animée de l’exercice"
             />
-            <CuePill phase={movement.phases[phase]} dotRef={dotRef} />
+            <CuePill cue={coaching.detailedSteps[phase].breath} dotRef={dotRef} />
             {guides && movement.angle && (
               <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-surface/90 px-3 py-1 text-sub font-medium text-ink-2 shadow-card">
                 {ANGLE_LABELS[movement.angle]}{' '}
@@ -184,12 +198,12 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
         )}
 
         <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Phases du mouvement">
-          {movement.phases.map((item, index) => (
+          {coaching.detailedSteps.map(({ title }, index) => (
             <button
-              key={item.label}
+              key={title}
               type="button"
               aria-pressed={phase === index}
-              aria-label={`Figer la phase ${index + 1} : ${item.label}`}
+              aria-label={`Figer la phase ${index + 1} : ${title}`}
               onClick={() => showPhase(index)}
               className="flex min-h-[44px] flex-col gap-1.5 pt-1.5 text-left"
             >
@@ -208,7 +222,7 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
                   phase === index ? 'text-ink' : 'text-ink-3'
                 )}
               >
-                {item.label}
+                {title}
               </span>
             </button>
           ))}
@@ -263,17 +277,35 @@ const MovementPlayer = forwardRef<ExercisePlayerHandle, { movement: Movement; on
 MovementPlayer.displayName = 'MovementPlayer';
 
 /** Full tutorial player */
-export const ExercisePlayer = forwardRef<ExercisePlayerHandle, ExercisePlayerProps>(({ exerciseId, onPhaseChange }, ref) => {
-  const movement = getMovement(exerciseId);
+export const ExercisePlayer = forwardRef<ExercisePlayerHandle, ExercisePlayerProps>(({ exercise, coaching, onPhaseChange }, ref) => {
+  const movement = getMovement(exercise);
   return movement ? (
-    <MovementPlayer ref={ref} movement={movement} onPhaseChange={onPhaseChange} />
+    <MovementPlayer ref={ref} movement={movement} coaching={coaching} onPhaseChange={onPhaseChange} />
   ) : (
-    <LegacyPlayer ref={ref} exerciseId={exerciseId} onPhaseChange={onPhaseChange} />
+    <LegacyPlayer ref={ref} exerciseId={exercise.id} onPhaseChange={onPhaseChange} />
   );
 });
 ExercisePlayer.displayName = 'ExercisePlayer';
 
 /* ---------- Small looping preview used during a workout ---------- */
+
+const WORDS: Record<PhaseKind, string> = {
+  hold: 'Pause',
+  lower: 'Inspire',
+  lift: 'Expire',
+  inhale: 'Inspire',
+  exhale: 'Expire',
+  enter: 'En place',
+  release: 'Respire',
+};
+
+/** One word per phase: the coaching text stays in the tutorial */
+function shortCue(movement: Movement, index: number): string {
+  const { kind } = movement.phases[index];
+  if (kind !== 'hold') return WORDS[kind];
+  if (index === 0) return 'Prêt';
+  return movement.kinds.includes('enter') ? 'Respire' : WORDS.hold;
+}
 
 const MovementPreview: React.FC<{ movement: Movement; className?: string }> = ({ movement, className }) => {
   const [playing, setPlaying] = useState(() => !prefersReducedMotion());
@@ -296,12 +328,16 @@ const MovementPreview: React.FC<{ movement: Movement; className?: string }> = ({
         <RigStage
           movement={movement}
           playback={playback}
-          view="side"
+          view={movement.bestView ?? 'side'}
           guides={false}
           size="compact"
           label="Démonstration animée de l’exercice"
         />
-        <CueCaption phase={movement.phases[phase]} dotRef={dotRef} />
+        <CueCaption
+          cue={shortCue(movement, phase)}
+          detail={`${movement.phases[phase].seconds.toLocaleString('fr-FR')} s`}
+          dotRef={dotRef}
+        />
         <span aria-hidden className="absolute bottom-2.5 right-2.5 text-ink-3">
           <Icon className="h-4 w-4" />
         </span>
@@ -310,11 +346,11 @@ const MovementPreview: React.FC<{ movement: Movement; className?: string }> = ({
   );
 };
 
-export const ExercisePreview: React.FC<{ exerciseId: string; className?: string }> = ({ exerciseId, className }) => {
-  const movement = getMovement(exerciseId);
+export const ExercisePreview: React.FC<{ exercise: ExerciseDefinition; className?: string }> = ({ exercise, className }) => {
+  const movement = getMovement(exercise);
   return movement ? (
     <MovementPreview key={movement.id} movement={movement} className={className} />
   ) : (
-    <ExerciseDiagram exerciseId={exerciseId} compact className={className} />
+    <ExerciseDiagram exerciseId={exercise.id} compact className={className} />
   );
 };

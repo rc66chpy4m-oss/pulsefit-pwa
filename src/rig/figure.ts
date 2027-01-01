@@ -13,12 +13,11 @@ import {
   torsoSolid,
 } from './anatomy';
 import { Camera, Lens, createLens, fitCamera, mixCamera } from './camera';
-import { Skeleton, solvePose } from './skeleton';
-import { Sample, createSampler, phaseStarts } from './timeline';
-import type { Gear, JointName, Movement, Side, V3 } from './types';
+import { GearPart, PartStyle, gearParts } from './gear';
+import { Skeleton, mirrorPose, solvePose } from './skeleton';
+import { Sample, createSampler } from './timeline';
+import type { Gear, JointName, Movement, Side, V3, ViewName } from './types';
 import { add, clamp, cross, dot, mul, offset, perpendicular, smoothstep, unit } from './vec';
-
-export type ViewName = 'side' | 'front' | 'third';
 
 /** Where the camera stands for each tab */
 function viewAngles(movement: Movement, view: ViewName): { yaw: number; pitch: number } {
@@ -78,6 +77,14 @@ interface Layer {
   depth: number;
 }
 
+/** Thickness in centimeters of the pieces drawn as lines */
+const LINE_WIDTH: Partial<Record<PartStyle, number>> = { band: 2.3, cable: 1.1, strap: 1.9, handle: 2.8 };
+
+interface GearNodes {
+  gear: Gear;
+  parts: Array<{ path: SVGPathElement; layer: Layer }>;
+}
+
 interface LimbNodes {
   /** Silhouette in the far tone, outlined with the stage color to separate overlapping limbs */
   base: SVGPathElement;
@@ -112,7 +119,7 @@ interface FigureOptions {
 export class Figure {
   private readonly movement: Movement;
   private readonly options: FigureOptions;
-  private readonly sample: (progress: number) => Sample;
+  private readonly sample: (progress: number, mirrored?: boolean) => Sample;
   private readonly cameras = new Map<ViewName, Camera>();
   private readonly tracePoints: V3[] = [];
 
@@ -127,11 +134,11 @@ export class Figure {
   private hair!: SVGPathElement;
   private hairInFront: boolean | null = null;
 
-  private readonly layers = new Map<HostId | 'head' | 'bar', Layer>();
+  private readonly layers = new Map<string, Layer>();
   private readonly limbs = new Map<HostId | 'head', LimbNodes>();
   private readonly muscles: MuscleNode[] = [];
   private readonly weights = new Map<Side, { behind: SVGPathElement; handle: SVGPathElement; ahead: SVGPathElement }>();
-  private barPath?: SVGPathElement;
+  private readonly gear: GearNodes[] = [];
 
   private readonly written = new Map<SVGElement, Record<string, string>>();
   private order = '';
@@ -141,15 +148,18 @@ export class Figure {
   private orbiting = false;
   private floorSize = { minX: 0, maxX: 0, z: 0 };
   private progress = 0;
+  private mirrored = false;
 
   constructor(svg: SVGSVGElement, movement: Movement, options: FigureOptions, view: ViewName) {
     this.movement = movement;
     this.options = options;
     const sample = createSampler(movement);
     this.sample = options.faulty
-      ? (progress) => {
+      ? (progress, mirrored) => {
+          // The mistake is written for the right side, so it is applied before mirroring
           const s = sample(progress);
-          return { ...s, pose: movement.fault.apply(s.pose, s.effort) };
+          const pose = movement.fault.apply(s.pose, s.effort);
+          return { ...s, pose: mirrored ? mirrorPose(pose) : pose };
         }
       : sample;
 
@@ -183,7 +193,7 @@ export class Figure {
     this.orbiting = animate;
     this.orbitStart = performance.now();
     if (!animate) this.from = target;
-    this.render(this.progress);
+    this.render(this.progress, this.mirrored);
   }
 
   setGuides(visible: boolean): void {
@@ -195,15 +205,11 @@ export class Figure {
     return this.orbiting;
   }
 
-  phaseProgress(index: number): number {
-    // A hair past the boundary, so the phase shown is the phase asked for
-    return phaseStarts(this.movement)[index] + 1e-6;
-  }
-
-  render(progress: number): Frame {
+  render(progress: number, mirrored = false): Frame {
     this.progress = progress;
+    this.mirrored = mirrored;
     const lens = createLens(this.currentCamera(performance.now()), this.options.width, this.options.height);
-    const sample = this.sample(progress);
+    const sample = this.sample(progress, mirrored);
     const skeleton = solvePose(sample.pose);
     this.drawGround(skeleton, lens);
     this.drawBody(skeleton, sample, lens);
@@ -225,7 +231,7 @@ export class Figure {
     return this.node(parent, 'path', className);
   }
 
-  private layer(id: HostId | 'head' | 'bar'): SVGGElement {
+  private layer(id: string): SVGGElement {
     const group = this.node(this.scene, 'g');
     this.layers.set(id, { group, depth: 0 });
     return group;
@@ -233,13 +239,14 @@ export class Figure {
 
   private buildScene(): void {
     const { movement } = this;
-    const dumbbells = movement.gear?.some((gear) => gear.kind === 'dumbbells');
+    const dumbbells = movement.gear?.find((gear) => gear.kind === 'dumbbells');
+    const weightOn = dumbbells?.kind === 'dumbbells' ? dumbbells.side ?? 'both' : null;
     for (const id of ['legL', 'armL', 'torso', 'head', 'legR', 'armR'] as const) {
       const group = this.layer(id);
       const side = id.endsWith('L') ? 'L' : 'R';
-      const holdsWeight = dumbbells && id.startsWith('arm');
+      const holdsWeight = id.startsWith('arm') && (weightOn === 'both' || weightOn === side);
       const behind = holdsWeight ? this.path(group, 'fig-weight') : undefined;
-      const handle = holdsWeight ? this.path(group, 'fig-handle') : undefined;
+      const handle = holdsWeight ? this.path(group, 'fig-grip') : undefined;
       this.limbs.set(id, {
         base: this.path(group, 'fig-base'),
         near: this.path(group, 'fig-near'),
@@ -248,10 +255,16 @@ export class Figure {
       if (id === 'head') this.hair = this.path(group, 'fig-hair');
       if (behind && handle) this.weights.set(side, { behind, handle, ahead: this.path(group, 'fig-weight') });
     }
-    if (movement.gear?.some((gear) => gear.kind === 'pullup-bar')) this.barPath = this.path(this.layer('bar'), 'fig-gear');
+    const rest = solvePose(movement.keys[3]);
+    movement.gear?.forEach((gear, item) => {
+      const parts = gearParts(gear, rest).map((part, i) => {
+        const group = this.layer(`gear${item}.${i}`);
+        return { path: this.path(group, `fig-${part.style}`), layer: this.layers.get(`gear${item}.${i}`)! };
+      });
+      this.gear.push({ gear, parts });
+    });
 
     // Muscles sit on the limb they belong to, so they share its depth
-    const rest = solvePose(movement.start);
     for (const [zones, primary] of [[movement.secondary, false], [movement.primary, true]] as const) {
       for (const zone of zones) {
         if (!primary && movement.primary.includes(zone)) continue;
@@ -272,8 +285,15 @@ export class Figure {
     const steps = 32;
     let [minX, maxX, maxZ] = [Infinity, -Infinity, 0];
     for (let i = 0; i < steps; i++) {
-      const { joints, headUp } = solvePose(this.sample(i / steps).pose);
+      const skeleton = solvePose(this.sample(i / steps).pose);
+      const { joints, headUp } = skeleton;
       const all = Object.values(joints);
+      if (i % 8 === 0) {
+        for (const part of (this.movement.gear ?? []).flatMap((gear) => gearParts(gear, skeleton))) {
+          // Straps may leave the stage at the top; everything solid must stay visible
+          points.push(...(part.solid?.map((b) => b.at) ?? []));
+        }
+      }
       points.push(...all, add(joints.head, mul(headUp, 11)));
       for (const joint of all) {
         minX = Math.min(minX, joint[0]);
@@ -281,11 +301,6 @@ export class Figure {
         maxZ = Math.max(maxZ, Math.abs(joint[2]));
       }
       if (this.movement.trace) this.tracePoints.push(joints[this.movement.trace]);
-    }
-    for (const gear of this.movement.gear ?? []) {
-      if (gear.kind === 'pullup-bar') {
-        for (const sign of [1, -1]) points.push([gear.at[0], gear.at[1] + 8, sign * gear.halfWidth]);
-      }
     }
     this.floorSize = { minX: minX - 16, maxX: maxX + 16, z: maxZ + 16 };
     for (const x of [this.floorSize.minX, this.floorSize.maxX]) points.push([x, 0, 0]);
@@ -354,7 +369,7 @@ export class Figure {
       names.reduce((sum, name) => sum + lens.project(joints[name]).depth, 0) / names.length;
     const body = depthOf('neck', 'pelvis');
 
-    this.paintLimb('torso', torsoSolid(skeleton), body, 1, lens, shortsSolid(skeleton));
+    this.paintLimb('torso', torsoSolid(skeleton, sample.breath), body, 1, lens, shortsSolid(skeleton));
     this.paintLimb('head', headSolid(skeleton), depthOf('head') + 1, 1, lens);
     this.put(this.hair, 'd', hullPath([hairBall(skeleton)], lens));
     const fromBehind = dot(skeleton.headFront, lens.toViewer) < 0;
@@ -396,9 +411,18 @@ export class Figure {
   }
 
   private drawGear(skeleton: Skeleton, lens: Lens): void {
-    for (const gear of this.movement.gear ?? []) {
+    const hands = Math.min(this.layers.get('armL')!.depth, this.layers.get('armR')!.depth);
+    for (const { gear, parts } of this.gear) {
       if (gear.kind === 'dumbbells') this.drawDumbbells(skeleton, gear, lens);
-      else this.drawBar(gear, lens);
+      gearParts(gear, skeleton).forEach((part: GearPart, i) => {
+        const { path, layer } = parts[i];
+        if (part.solid) this.put(path, 'd', hullPath(part.solid, lens));
+        if (part.line) {
+          this.put(path, 'd', linePath(part.line, lens));
+          this.put(path, 'stroke-width', ((LINE_WIDTH[part.style] ?? 2) * lens.zoom).toFixed(1));
+        }
+        layer.depth = (part.depth === 'hands' ? hands : lens.project(part.depth).depth) + (part.bias ?? 0);
+      });
     }
   }
 
@@ -419,20 +443,6 @@ export class Figure {
     }
   }
 
-  private drawBar(gear: Extract<Gear, { kind: 'pullup-bar' }>, lens: Lens): void {
-    if (!this.barPath) return;
-    const [x, y] = gear.at;
-    const ends = [1, -1].map((sign) => sign * gear.halfWidth);
-    const bar = hullPath(ends.map((z) => ({ at: [x, y, z] as V3, r: 1.7 })), lens);
-    const hangers = ends.map((z) =>
-      hullPath([{ at: [x, y, z * 0.94], r: 1.3 }, { at: [x, y + 12, z * 0.94], r: 1.3 }], lens)
-    );
-    this.put(this.barPath, 'd', bar + hangers.join(''));
-    // Hands wrap around the bar: it stays behind them from every angle
-    const hands = Math.min(...SIDES.map((side) => this.layers.get(`arm${side}`)!.depth));
-    this.layers.get('bar')!.depth = hands - 1;
-  }
-
   private sortLayers(): void {
     const sorted = [...this.layers.entries()].sort((a, b) => a[1].depth - b[1].depth);
     const order = sorted.map(([id]) => id).join();
@@ -450,10 +460,16 @@ export class Figure {
       this.put(this.alignPath, 'd', linePath(points, lens));
     }
     if (this.faultMark) {
-      const p = lens.project(joints[movement.fault.joint]);
+      const p = lens.project(joints[this.workingSide(movement.fault.joint)]);
       this.put(this.faultMark, 'transform', `translate(${round(p.x)} ${round(p.y)})`);
     }
     return movement.angle ? this.drawAngle(movement.angle, skeleton, lens) : null;
+  }
+
+  /** Movements are written for the right side; every other rep swaps it */
+  private workingSide(joint: JointName): JointName {
+    if (!this.mirrored || !/[LR]$/.test(joint)) return joint;
+    return `${joint.slice(0, -1)}${joint.endsWith('R') ? 'L' : 'R'}` as JointName;
   }
 
   /** Midpoint of left and right, so the guide runs through the body instead of along one side */
@@ -468,8 +484,9 @@ export class Figure {
 
   private drawAngle(joint: 'elbow' | 'knee' | 'hip', skeleton: Skeleton, lens: Lens): number {
     const { joints, arms, legs } = skeleton;
-    // The limb closer to the viewer is the readable one
-    const near: Side = lens.project(joints[`${joint}R`]).depth >= lens.project(joints[`${joint}L`]).depth ? 'R' : 'L';
+    // The working limb when sides alternate, otherwise the one closer to the viewer
+    const closer: Side = lens.project(joints[`${joint}R`]).depth >= lens.project(joints[`${joint}L`]).depth ? 'R' : 'L';
+    const near: Side = this.movement.alternate ? (this.mirrored ? 'L' : 'R') : closer;
     const [from, to, degrees] =
       joint === 'elbow'
         ? [joints[`shoulder${near}`], joints[`wrist${near}`], 180 - arms[near].bend]

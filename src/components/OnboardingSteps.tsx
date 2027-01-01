@@ -481,6 +481,7 @@ const EQUIPMENT: ReadonlyArray<Option<EquipmentItem>> = [
   ['bench', 'Banc de musculation'],
   ['barbell', 'Barre chargée / Rack'],
   ['mat', 'Tapis de sol'],
+  ['gym_machines', 'Machines & poulies (salle)'],
 ];
 const SPACES: ReadonlyArray<Option<UserProfile['spaceAvailable']>> = [
   ['small_room', 'Petit espace (chambre ~2 m²)'],

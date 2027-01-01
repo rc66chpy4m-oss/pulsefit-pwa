@@ -1,4 +1,4 @@
-import { EXERCISES, getExerciseById } from '../data/exercises';
+import { CORE_EXERCISES, getExerciseById } from '../data/exercises';
 import {
   BenchmarkEntry,
   DAY_LABELS,
@@ -67,7 +67,7 @@ export function isExerciseAllowed(ex: ExerciseDefinition, profile: UserProfile):
 function getSafeVariant(exId: string, profile: UserProfile): ExerciseDefinition {
   const base = getExerciseById(exId);
   if (!base) {
-    return EXERCISES.find((e) => e.category === 'push' && isExerciseAllowed(e, profile)) ?? EXERCISES[0];
+    return CORE_EXERCISES.find((e) => e.category === 'push' && isExerciseAllowed(e, profile)) ?? CORE_EXERCISES[0];
   }
 
   const hitsJoint = base.avoidIfJoints.some((j) => profile.sensitiveJoints.includes(j));
@@ -94,7 +94,7 @@ function getSafeVariant(exId: string, profile: UserProfile): ExerciseDefinition 
   }
 
   // Fallback by category
-  const fallback = EXERCISES.find(
+  const fallback = CORE_EXERCISES.find(
     (e) =>
       e.category === base.category &&
       isExerciseAllowed(e, profile) &&
@@ -103,7 +103,7 @@ function getSafeVariant(exId: string, profile: UserProfile): ExerciseDefinition 
   if (fallback) return fallback;
 
   return (
-    EXERCISES.find((e) => e.category === base.category && isExerciseAllowed(e, profile)) ?? base
+    CORE_EXERCISES.find((e) => e.category === base.category && isExerciseAllowed(e, profile)) ?? base
   );
 }
 

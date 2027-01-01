@@ -12,7 +12,9 @@ export class Playback {
   onFrame?: (frame: Frame, progress: number) => void;
 
   private readonly cycleMs: number;
+  private readonly alternate: boolean;
   private readonly figures = new Set<Figure>();
+  private mirrored = false;
   private playing = false;
   private visible = false;
   private speed = 1;
@@ -20,11 +22,12 @@ export class Playback {
 
   constructor(movement: Movement) {
     this.cycleMs = totalSeconds(movement) * 1000;
+    this.alternate = Boolean(movement.alternate);
   }
 
   attach(figure: Figure): () => void {
     this.figures.add(figure);
-    this.report(figure.render(this.progress));
+    this.report(figure.render(this.progress, this.mirrored));
     this.sync();
     return () => {
       this.figures.delete(figure);
@@ -69,14 +72,18 @@ export class Playback {
   }
 
   private tick = (deltaMs: number): void => {
-    if (this.playing) this.progress = (this.progress + (deltaMs * this.speed) / this.cycleMs) % 1;
+    if (this.playing) {
+      const next = this.progress + (deltaMs * this.speed) / this.cycleMs;
+      if (next >= 1 && this.alternate) this.mirrored = !this.mirrored;
+      this.progress = next % 1;
+    }
     this.draw();
     this.sync();
   };
 
   private draw(): void {
     let frame: Frame | undefined;
-    for (const figure of this.figures) frame = figure.render(this.progress);
+    for (const figure of this.figures) frame = figure.render(this.progress, this.mirrored);
     if (frame) this.report(frame);
   }
 

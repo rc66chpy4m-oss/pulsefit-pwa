@@ -7,13 +7,17 @@ import type { BreathCue, MuscleZone } from '../types';
 export type V3 = readonly [number, number, number];
 export type Side = 'L' | 'R';
 
-/** Hand or foot fixed to a point in the world. Written for the right side; the left is mirrored. */
+/** Hand or foot fixed to a point. Written for the right side; the left is mirrored. */
 export interface Reach {
   at: V3;
+  /** Measured from the neck or the hips and moving with them, instead of from the world origin: [front, up, outward] */
+  on?: 'chest' | 'hips';
   /** Direction the elbow or knee points to, in the body's frame: [front, up, outward] */
   pole?: V3;
   /** Arms: palm flat on a surface (`at` is the wrist) instead of holding something */
   flat?: boolean;
+  /** Flat hands: where the fingers point. Default: where the head points, along the floor */
+  fingers?: V3;
 }
 
 /** Free limb, in degrees relative to the trunk. */
@@ -22,7 +26,7 @@ export interface Angles {
   swing: number;
   /** Away from the body's midline */
   spread?: number;
-  /** Rotation around the limb's own axis */
+  /** Rotation around the limb's own axis. Arms: -90 folds the elbow toward the midline */
   turn?: number;
   /** Elbow or knee flexion, 0 = straight */
   bend?: number;
@@ -37,13 +41,13 @@ export interface Pose {
   pivot?: V3;
   /** Trunk pitch: 0 upright, 90 face down, -90 on the back */
   lean: number;
-  /** Trunk side bend */
+  /** Trunk side bend, + = toward the right */
   tilt?: number;
-  /** Heading around the vertical axis */
+  /** Heading around the vertical axis, + = turns right */
   turn?: number;
   /** Spine: + rounds, - arches */
   curve?: number;
-  /** Shoulders relative to the hips */
+  /** Shoulders relative to the hips, + = turns right */
   twist?: number;
   /** Head pitch relative to the chest, + = chin down */
   neck?: number;
@@ -60,57 +64,97 @@ export type JointName =
   | 'shoulderL' | 'shoulderR' | 'elbowL' | 'elbowR' | 'wristL' | 'wristR' | 'gripL' | 'gripR'
   | 'hipL' | 'hipR' | 'kneeL' | 'kneeR' | 'ankleL' | 'ankleR' | 'toeL' | 'toeR';
 
+/** A joint, a spot on the body, or a fixed point in the world */
+export type Anchor = JointName | 'hands' | 'back' | 'soles' | V3;
+
 export type Gear =
-  | { kind: 'dumbbells'; hold: 'across' | 'along' }
-  | { kind: 'pullup-bar'; at: readonly [x: number, y: number]; halfWidth: number };
+  | { kind: 'dumbbells'; hold: 'across' | 'along'; side?: Side }
+  /** One dumbbell in both hands, hanging from the palms */
+  | { kind: 'dumbbell'; along: 'trunk' | 'forearm' }
+  | { kind: 'barbell'; on: 'hands' | 'back' | 'front' | 'hips'; plate?: number }
+  | { kind: 'kettlebell'; hold: 'hang' | 'rack' | 'horns'; side?: Side }
+  | { kind: 'band' | 'cable' | 'strap'; through: Anchor[] }
+  /** `held` keeps it behind the hands that wrap around it */
+  | { kind: 'rod'; from: Anchor; to: Anchor; r?: number; held?: boolean }
+  | { kind: 'rings'; top: number }
+  /** Upholstered surface between two points: bench, seat, backrest */
+  | { kind: 'pad'; from: V3; to: V3; half: number; r?: number }
+  | { kind: 'box'; min: V3; max: V3 };
 
 /**
- * hold = no movement, lower = with gravity (inhale), lift = against it (exhale).
+ * lower = with gravity (inhale), lift = against it (exhale), inhale / exhale = moves that do not
+ * fight gravity, enter / release = getting in and out of a static hold.
  * The breathing cue is derived from this, so it cannot contradict the movement.
  */
-export type PhaseKind = 'hold' | 'lower' | 'lift';
+export type PhaseKind = 'hold' | 'lower' | 'lift' | 'inhale' | 'exhale' | 'enter' | 'release';
 
-export interface Phase {
-  label: string;
-  cue: string;
-  kind: PhaseKind;
-  seconds: number;
-  /** Pose reached at the end. Omit for a hold; the last moving phase returns to the start. */
-  to?: Pose;
-}
+export const BREATH_OF: Record<PhaseKind, BreathCue> = {
+  hold: 'steady',
+  lower: 'inhale',
+  lift: 'exhale',
+  inhale: 'inhale',
+  exhale: 'exhale',
+  enter: 'steady',
+  release: 'steady',
+};
+
+export type Four<T> = readonly [T, T, T, T];
+export type ViewName = 'side' | 'front' | 'third';
 
 export interface Fault {
   /** Corrupts the correct pose; bones and contacts are still solved afterwards */
   apply: (pose: Pose, effort: number) => Pose;
   joint: JointName;
-  view: 'side' | 'front' | 'third';
-  good: string;
-  bad: string;
+  view: ViewName;
+  /** Which of the three written mistakes this shows; its text becomes the caption */
+  mistake: 0 | 1 | 2;
 }
 
-export interface Movement {
-  id: string;
-  start: Pose;
-  phases: [Phase, Phase, Phase, Phase];
+/**
+ * How an exercise moves. Names, breathing text and captions come from its coaching guide, tempo and
+ * muscles from the catalog: nothing is written twice.
+ */
+export interface MoveSpec {
+  /** Pose reached at the end of each of the four coaching steps */
+  keys: Four<Pose>;
+  kinds: Four<PhaseKind>;
+  /** Only when the catalog tempo is not written as three durations */
+  seconds?: Four<number>;
+  /** Poses crossed on the way to a key */
+  via?: Partial<Record<0 | 1 | 2 | 3, Pose[]>>;
+  /** Every other rep is done on the other side */
+  alternate?: boolean;
   gear?: Gear[];
-  primary: MuscleZone[];
-  secondary: MuscleZone[];
   /** Joint whose angle is displayed */
   angle?: 'elbow' | 'knee' | 'hip';
   /** Joints that should stay on one line */
   align?: JointName[];
   /** Joint whose trajectory is drawn */
   trace?: JointName;
-  /** Set for pulling exercises: the working muscles are on the back */
+  /** Camera the tutorial opens on. Default: side */
+  bestView?: ViewName;
+  /** Shows the back: the working muscles are there, or a wall is in front */
   fromBehind?: boolean;
-  thirdView: 'top' | 'quarter';
+  /** Default: from above when lying, three-quarter otherwise */
+  thirdView?: 'top' | 'quarter';
+  /** Joint that carries the load, for verify-movements. null = the resistance is not gravity */
+  load?: JointName | null;
   fault: Fault;
-  /** Joint that carries the load: rising must be a lift phase. Checked by verify-movements. */
-  load: JointName;
 }
 
-export const BREATH_OF: Record<PhaseKind, BreathCue> = {
-  hold: 'steady',
-  lower: 'inhale',
-  lift: 'exhale',
-};
+export interface Phase {
+  kind: PhaseKind;
+  seconds: number;
+  /** Poses crossed, ending with the key pose. Empty = no movement */
+  path: Pose[];
+}
+
+/** A MoveSpec completed with what the catalog knows about the exercise */
+export interface Movement extends MoveSpec {
+  id: string;
+  phases: Four<Phase>;
+  primary: MuscleZone[];
+  secondary: MuscleZone[];
+  lying: boolean;
+  thirdView: 'top' | 'quarter';
+}

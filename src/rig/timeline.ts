@@ -1,5 +1,6 @@
+import { mirrorPose, mixPose } from './skeleton';
 import type { Movement, Phase, PhaseKind, Pose } from './types';
-import { mixPose } from './skeleton';
+import { BREATH_OF } from './types';
 import { clamp, mix } from './vec';
 
 export interface Sample {
@@ -11,16 +12,6 @@ export interface Sample {
   effort: number;
   /** 0..1, how full the lungs are */
   breath: number;
-}
-
-/** Key pose at the end of each phase; the cycle always closes on the start pose. */
-export function phaseEnds(movement: Movement): Pose[] {
-  let current = movement.start;
-  return movement.phases.map((phase, i) => {
-    if (i === movement.phases.length - 1) current = movement.start;
-    else if (phase.to) current = phase.to;
-    return current;
-  });
 }
 
 export const totalSeconds = (movement: Movement): number =>
@@ -39,51 +30,65 @@ export function phaseStarts(movement: Movement): number[] {
 
 /** Lowering is steady and controlled; lifting drives early, then slows into lockout. */
 function pace(kind: PhaseKind, t: number): number {
-  const soft = t * t * (3 - 2 * t);
-  if (kind === 'lower') return mix(t, soft, 0.75);
-  const early = Math.pow(t, 0.82);
-  return early * early * (3 - 2 * early);
+  const soft = (v: number) => v * v * (3 - 2 * v);
+  if (kind === 'lower') return mix(t, soft(t), 0.75);
+  if (kind === 'lift') return soft(Math.pow(t, 0.82));
+  // A hold is kept for most of its last phase, then released
+  if (kind === 'release') return soft(clamp((t - 0.62) / 0.38, 0, 1));
+  return soft(t);
 }
 
-const EFFORT_AT_END: Record<PhaseKind, number> = { hold: 0.9, lower: 0.72, lift: 0.22 };
+/** Position along the poses a phase crosses, each leg taking the same share of time */
+function along(from: Pose, path: Pose[], t: number): Pose {
+  if (path.length === 0) return from;
+  const position = t * path.length;
+  const leg = Math.min(path.length - 1, Math.floor(position));
+  return mixPose(leg === 0 ? from : path[leg - 1], path[leg], position - leg);
+}
 
-export function createSampler(movement: Movement): (progress: number) => Sample {
-  const ends = phaseEnds(movement);
+export function createSampler(movement: Movement): (progress: number, mirrored?: boolean) => Sample {
+  const { phases, keys } = movement;
   const total = totalSeconds(movement);
   const starts = phaseStarts(movement);
-  const { phases } = movement;
+  const isHold = phases.some((phase) => phase.kind === 'enter');
 
-  const firstMove = phases.findIndex((phase) => phase.kind !== 'hold');
+  const firstMove = phases.findIndex((phase) => phase.path.length > 0);
   const effortAfter = phases.map((phase, i) => {
     if (i < firstMove || i === phases.length - 1) return 0.2;
-    // The top of a pull or a curl is the hardest point, the bottom of a press too
-    if (phase.kind === 'lift') return 0.95;
-    return EFFORT_AT_END[phase.kind];
+    if (phase.kind === 'lower') return 0.72;
+    return phase.kind === 'hold' ? 0.9 : 0.95;
   });
-  // Lungs: full after a lowering phase, empty after a lift
+  // Lungs: full after an inhale, empty after an exhale
   const breathAfter: number[] = [];
-  let level = phases[firstMove]?.kind === 'lower' ? 0 : 1;
+  const firstBreath = phases.find((phase) => BREATH_OF[phase.kind] !== 'steady');
+  let level = firstBreath && BREATH_OF[firstBreath.kind] === 'inhale' ? 0 : 1;
   phases.forEach((phase: Phase) => {
-    if (phase.kind === 'lower') level = 1;
-    if (phase.kind === 'lift') level = 0;
+    const cue = BREATH_OF[phase.kind];
+    if (cue === 'inhale') level = 1;
+    if (cue === 'exhale') level = 0;
     breathAfter.push(level);
   });
+  const calmBreaths = Math.max(1, Math.round(total / 3.4));
 
-  return (progress) => {
+  return (progress, mirrored = false) => {
     const cycle = ((progress % 1) + 1) % 1;
     let index = phases.length - 1;
     while (index > 0 && cycle < starts[index]) index--;
     const phase = phases[index];
     const t = clamp(((cycle - starts[index]) * total) / phase.seconds, 0, 1);
     const previous = (index + phases.length - 1) % phases.length;
-    const moving = phase.kind !== 'hold';
+    const eased = pace(phase.kind, t);
     const drive = phase.kind === 'lift' ? 0.3 * Math.sin(Math.PI * Math.min(1, t * 1.25)) : 0;
+    const pose = along(keys[previous], phase.path, eased);
     return {
       phaseIndex: index,
       t,
-      pose: moving ? mixPose(ends[previous], ends[index], pace(phase.kind, t)) : ends[index],
-      effort: clamp(mix(effortAfter[previous], effortAfter[index], t) + drive, 0, 1),
-      breath: mix(breathAfter[previous], breathAfter[index], t),
+      pose: mirrored ? mirrorPose(pose) : pose,
+      effort: clamp(mix(effortAfter[previous], effortAfter[index], phase.kind === 'release' ? eased : t) + drive, 0, 1),
+      // Static holds breathe calmly all along; reps breathe with the movement
+      breath: isHold
+        ? 0.5 - 0.5 * Math.cos(cycle * calmBreaths * Math.PI * 2)
+        : mix(breathAfter[previous], breathAfter[index], t),
     };
   };
 }

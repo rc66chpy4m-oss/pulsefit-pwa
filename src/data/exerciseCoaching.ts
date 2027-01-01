@@ -1,12 +1,14 @@
 import { ExerciseCoachingGuide } from '../types';
+import { PRESS_GUIDES } from './coachingPlusPress';
+import { EQUIPMENT_COACHING } from './exerciseCoachingEquipment';
 import { COACHING_PART_A } from './exerciseCoachingPartA';
 import { COACHING_PART_B } from './exerciseCoachingPartB';
-import { EQUIPMENT_COACHING } from './exerciseCoachingEquipment';
 
 export const EXERCISE_COACHING: Record<string, ExerciseCoachingGuide> = {
   ...COACHING_PART_A,
   ...COACHING_PART_B,
   ...EQUIPMENT_COACHING,
+  ...PRESS_GUIDES,
 };
 
 export function getExerciseCoaching(exerciseId: string): ExerciseCoachingGuide {

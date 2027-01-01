@@ -119,7 +119,7 @@ const TutorialContent: React.FC<TutorialContentProps> = ({ exercise, replaces, o
   return (
     <div ref={rootRef} className="lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8">
       <div className="lg:sticky lg:top-0 lg:self-start">
-        <ExercisePlayer ref={playerRef} exerciseId={exercise.id} onPhaseChange={setPhase} />
+        <ExercisePlayer ref={playerRef} exercise={exercise} coaching={coaching} onPhaseChange={setPhase} />
       </div>
 
       <div className="mt-6 space-y-7 lg:mt-0">

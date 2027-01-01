@@ -488,7 +488,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
             </Button>
           </div>
 
-          <ExercisePreview exerciseId={currentDef.id} className="mt-3.5" />
+          <ExercisePreview exercise={currentDef} className="mt-3.5" />
 
           <ol className="mt-4 flex gap-1.5" aria-label="Séries">
             {Array.from({ length: currentItem.sets }, (_, i) => {

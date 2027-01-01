@@ -338,6 +338,7 @@ function renderMuscleGlow(
       case 'glutes':
       case 'hips': return [pose.hip, 14];
       case 'quads':
+      case 'adductors':
       case 'hamstrings': return [midpoint(pose.hip, pose.kneeR), 13];
       case 'calves': return [midpoint(pose.kneeR, pose.ankleR), 10];
       case 'ankles': return [pose.ankleR, 9];

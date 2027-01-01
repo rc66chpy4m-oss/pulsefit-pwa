@@ -26,15 +26,17 @@ const along = (from: V3, direction: V3, distance: number): V3 => add(from, mul(d
 
 /* ---------- Body ---------- */
 
-export function torsoSolid(s: Skeleton): Solid {
+/** `breath` is 0..1: the rib cage opens slightly, which keeps static holds alive */
+export function torsoSolid(s: Skeleton, breath: number): Solid {
   const { chest, joints } = s;
-  const ribs = along(joints.waist, chest.up, 14);
+  const ribs = offset(joints.waist, chest.up, 14, chest.front, breath * 0.7, chest.front, 0);
+  const swell = breath * 0.55;
   const collar = along(joints.neck, chest.up, -5);
   const pair = (origin: V3, half: number, r: number) =>
     [1, -1].map((sign) => ball(along(origin, chest.right, sign * half), r));
   return [
-    [...pair(ribs, 7.5, 10.2), ...pair(collar, 13.5, 6.2)],
-    [...pair(ribs, 7, 10), ball(joints.waist, 10), ball(along(joints.waist, s.hips.up, -8), 9.6)],
+    [...pair(ribs, 7.5, 10 + swell), ...pair(collar, 13.5, 6.2)],
+    [...pair(ribs, 7, 9.8 + swell), ball(joints.waist, 10), ball(along(joints.waist, s.hips.up, -8), 9.6)],
   ];
 }
 
@@ -244,6 +246,16 @@ export function muscleShapes(zone: MuscleZone, s: Skeleton, swell: number): Musc
           host: `leg${side}`,
           normal: front,
           solid: strip(j[`hip${side}`], leg, leg.upper, BONES.thigh, 0.2, 0.86, front, 2.3, 5.2 * grow, 3.2 * grow),
+        };
+      });
+    case 'adductors':
+      return bothSides((side, sign) => {
+        const leg = s.legs[side];
+        const inner = mul(hips.right, -sign);
+        return {
+          host: `leg${side}`,
+          normal: offset(mul(leg.fold, -0.5), inner, 0.85, hips.up, 0, hips.up, 0),
+          solid: strip(j[`hip${side}`], leg, leg.upper, BONES.thigh, 0.14, 0.72, inner, 3, 4.6 * grow, 2.8 * grow),
         };
       });
     case 'hamstrings':
