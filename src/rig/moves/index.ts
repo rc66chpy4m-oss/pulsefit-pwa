@@ -3,11 +3,12 @@ import { buildMovement } from '../movement';
 import type { MoveSpec, Movement } from '../types';
 import { PRESS } from './press';
 import { CORE_MOVES } from './core';
+import { FULL_MOVES } from './full';
 import { LEG_MOVES } from './legs';
 import { PULL_MOVES } from './pull';
 import { SHOULDER_MOVES } from './shoulders';
 
-export const SPECS: Record<string, MoveSpec> = { ...PRESS, ...PULL_MOVES, ...SHOULDER_MOVES, ...CORE_MOVES, ...LEG_MOVES };
+export const SPECS: Record<string, MoveSpec> = { ...PRESS, ...PULL_MOVES, ...SHOULDER_MOVES, ...CORE_MOVES, ...LEG_MOVES, ...FULL_MOVES };
 
 const built = new Map<string, Movement>();
 

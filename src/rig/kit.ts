@@ -121,6 +121,12 @@ export function pushup(options: PushupOptions = {}): { top: Pose; bottom: Pose; 
 /** Knees pointing straight ahead over planted feet, however far the trunk leans */
 export const kneesAhead = (lean: number, out = 0.12): V3 => [Math.cos(lean * RAD), Math.sin(lean * RAD), out];
 
+/** Same idea for any direction: [forward, up] in the world, plus how far out */
+export const worldPole = (lean: number, x: number, y: number, out: number): V3 => {
+  const [c, s] = direction(lean);
+  return [x * c - y * s, x * s + y * c, out];
+};
+
 export const FEET: Reach = { at: [0, ANKLE, 10] };
 export const ARMS_DOWN: Angles = { swing: 2, spread: 8, bend: 12 };
 
@@ -211,6 +217,12 @@ export const hang = (bar: number, width: number, change: Partial<Pose> = {}): Po
   legs: { swing: 5, bend: 9, spread: 1 },
   foot: 38,
   ...change,
+});
+
+/** Position of each side after k short steps out of n, right side first: they never drift more than one step apart */
+export const stagger = (k: number, n: number): { R: number; L: number } => ({
+  R: Math.min(n, k % 2 === 1 ? k : Math.max(0, k - 1)),
+  L: Math.min(n, k % 2 === 0 ? k : k - 1),
 });
 
 /** Walking on the spot, as on a treadmill: two poses per step, right foot first */

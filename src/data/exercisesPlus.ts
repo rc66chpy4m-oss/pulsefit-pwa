@@ -308,4 +308,58 @@ export const MORE_EXERCISES: ExerciseDefinition[] = [
   exercise('machine_leg_extension', 'Leg extension (machine)', 'legs', ['Quadriceps'], [], 1, ['gym_machines'], {
     tempo: '2s extension – 1s contraction – 3s retour', avoid: ['knees'], harder: 'machine_leg_press', gentle: 'wall_sit',
   }),
+
+  // --- Corps entier (9) ---
+  exercise('burpee_jump', 'Burpee avec saut', 'core', ['Quadriceps', 'Abdos', 'Épaules'], ['Pectoraux', 'Cardio'], 4, [], {
+    tempo: 'Rythme régulier et explosif', loud: true, space: 'living_room', avoid: ['knees', 'wrists', 'ankles'],
+    easier: 'silent_burpee', gentle: 'silent_burpee',
+  }),
+  exercise('high_knees', 'Montées de genoux (cardio)', 'core', ['Hanches', 'Mollets'], ['Abdos', 'Quadriceps', 'Cardio'], 2, [], {
+    timed: true, loud: true, tempo: 'Cadence vive et légère', avoid: ['knees', 'ankles'],
+    easier: 'jumping_jacks', harder: 'fast_mountain_climber', gentle: 'slow_mountain_climber',
+  }),
+  exercise('skater_hops', 'Sauts du patineur', 'legs', ['Fessiers', 'Quadriceps'], ['Mollets', 'Adducteurs', 'Cardio'], 3, [], {
+    tempo: 'Bond latéral – réception stable', loud: true, space: 'living_room', avoid: ['knees', 'ankles'],
+    easier: 'lateral_lunge', harder: 'jump_lunge', gentle: 'lateral_lunge',
+  }),
+  exercise('inchworm', 'Marche de la chenille (inchworm)', 'core', ['Abdos', 'Ischio-jambiers'], ['Épaules', 'Lombaires'], 2, [], {
+    tempo: 'Petits pas de mains', space: 'living_room', avoid: ['wrists'], easier: 'downward_dog', harder: 'wall_walk', gentle: 'bird_dog',
+  }),
+  exercise('bear_crawl', 'Marche de l’ours', 'core', ['Gainage', 'Épaules'], ['Quadriceps', 'Hanches'], 3, [], {
+    timed: true, tempo: 'Pas lents et contrôlés', space: 'living_room', avoid: ['wrists'], easier: 'bear_plank', harder: 'wall_walk', gentle: 'bird_dog',
+  }),
+  exercise('kb_turkish_getup', 'Turkish get-up kettlebell', 'core', ['Gainage', 'Épaules'], ['Fessiers', 'Obliques', 'Quadriceps'], 5, ['kettlebell'], {
+    tempo: 'Très lent, étape par étape', space: 'living_room', avoid: ['shoulders', 'knees'], easier: 'kb_halo', gentle: 'kb_suitcase_carry',
+  }),
+  exercise('kb_snatch', 'Arraché kettlebell', 'push', ['Épaules', 'Fessiers'], ['Ischio-jambiers', 'Haut du dos', 'Cardio'], 5, ['kettlebell'], {
+    tempo: 'Geste fluide et explosif', space: 'living_room', avoid: ['shoulders', 'lower_back'], easier: 'kb_swing', gentle: 'kb_clean_press',
+  }),
+  exercise('db_thruster', 'Thrusters haltères', 'legs', ['Quadriceps', 'Épaules'], ['Fessiers', 'Triceps', 'Cardio'], 3, ['dumbbells'], {
+    tempo: 'Descente contrôlée – poussée explosive', avoid: ['knees', 'shoulders'], easier: 'db_goblet_squat', harder: 'kb_clean_press', gentle: 'db_goblet_squat',
+  }),
+  exercise('db_renegade_row', 'Renegade row haltères', 'pull', ['Haut du dos', 'Gainage'], ['Grand dorsal', 'Obliques', 'Triceps'], 4, ['dumbbells'], {
+    tempo: '1s tirage – 1s contraction – 2s retour', avoid: ['wrists'], easier: 'plank_shoulder_tap', gentle: 'db_one_arm_row',
+  }),
+  // --- Mobilité (7) ---
+  exercise('deep_squat_hold', 'Squat profond (mobilité)', 'mobility', ['Hanches', 'Chevilles'], ['Adducteurs', 'Lombaires'], 1, [], {
+    timed: true, avoid: ['knees'], easier: 'ankle_wall_mobility', harder: 'cossack_squat', gentle: 'child_pose_breathing',
+  }),
+  exercise('hip_90_90', 'Rotations de hanches 90/90', 'mobility', ['Hanches'], ['Fessiers', 'Adducteurs'], 1, [], {
+    tempo: '2s par côté', harder: 'pigeon_stretch', gentle: 'joint_circles',
+  }),
+  exercise('pigeon_stretch', 'Étirement du pigeon (fessiers)', 'mobility', ['Fessiers', 'Hanches'], ['Lombaires'], 2, [], {
+    timed: true, tempo: 'Maintien doux 45–60s', avoid: ['knees'], easier: 'hip_90_90', gentle: 'hip_90_90',
+  }),
+  exercise('downward_dog', 'Chien tête en bas', 'mobility', ['Ischio-jambiers', 'Mollets', 'Épaules'], ['Haut du dos'], 1, [], {
+    timed: true, avoid: ['wrists'], easier: 'hamstring_stretch', harder: 'inchworm', gentle: 'child_pose_breathing',
+  }),
+  exercise('thread_the_needle', 'Rotation thoracique (fil dans l’aiguille)', 'mobility', ['Haut du dos', 'Épaules arrière'], ['Mobilité thoracique'], 1, [], {
+    tempo: '3s glisse – 2s pause – 2s retour', easier: 'cat_cow', harder: 'open_book', gentle: 'open_book',
+  }),
+  exercise('leg_swings', 'Balancements de jambes', 'mobility', ['Hanches', 'Ischio-jambiers'], ['Fessiers'], 1, [], {
+    tempo: 'Balancier souple', harder: 'worlds_greatest_stretch', gentle: 'hip_flexor_stretch',
+  }),
+  exercise('band_dislocates', 'Passages d’épaules élastique', 'mobility', ['Épaules', 'Pectoraux'], ['Haut du dos'], 1, ['bands'], {
+    tempo: 'Cercle lent, bras tendus', avoid: ['shoulders'], easier: 'doorway_chest_stretch', harder: 'kb_halo', gentle: 'wall_angel',
+  }),
 ];

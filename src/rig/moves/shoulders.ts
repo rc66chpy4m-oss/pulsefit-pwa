@@ -11,6 +11,7 @@ import {
   isometric,
   kneesAhead,
   outBack,
+  stagger,
   toward,
   upDown,
   wall,
@@ -67,15 +68,13 @@ function climbPose(right: number, left: number, airborne?: Side): Pose {
     foot: -78 - (102 * s) / CLIMB,
   };
 }
-const rightAt = (k: number) => Math.min(CLIMB, k % 2 === 1 ? k : Math.max(0, k - 1));
-const leftAt = (k: number) => Math.min(CLIMB, k % 2 === 0 ? k : k - 1);
 /** Poses from step `a` to step `b`, each one preceded by the limb in the air */
 function climb(a: number, b: number): Pose[] {
   const poses: Pose[] = [];
   const way = a < b ? 1 : -1;
   for (let k = a; k !== b; k += way) {
-    const [r0, l0, r1, l1] = [rightAt(k), leftAt(k), rightAt(k + way), leftAt(k + way)];
-    poses.push(climbPose((r0 + r1) / 2, (l0 + l1) / 2, r0 !== r1 ? 'R' : 'L'), climbPose(r1, l1));
+    const [from, to] = [stagger(k, CLIMB), stagger(k + way, CLIMB)];
+    poses.push(climbPose((from.R + to.R) / 2, (from.L + to.L) / 2, from.R !== to.R ? 'R' : 'L'), climbPose(to.R, to.L));
   }
   return poses;
 }
@@ -121,15 +120,15 @@ const corner = (x: number, y: number, z: number): Pose => ({
 });
 
 /* Clean and press, kettlebell in the right hand */
-const clean = (at: V3, body: Partial<Pose>, pole: V3 = [0.1, -1, 0.6]): Pose => ({
+export const clean = (at: V3, body: Partial<Pose>, pole: V3 = [0.1, -1, 0.6]): Pose => ({
   ...STAND,
   ...body,
   arms: { L: { swing: 4, spread: 22, bend: 14 }, R: { at, pole } },
 });
-const HIKE = clean([-5, 49, 4], { pelvis: [-25, 79, 0], lean: 58, neck: -14, legs: { at: [0, 7, 15], pole: kneesAhead(58) } });
+export const HIKE = clean([-5, 49, 4], { pelvis: [-25, 79, 0], lean: 58, neck: -14, legs: { at: [0, 7, 15], pole: kneesAhead(58) } });
 const CLEAN_MID = clean([19, 99, 13], { pelvis: [-4, 89.5, 0], lean: 8, legs: { at: [0, 7, 15] } });
 const RACK = clean([14, 133.5, 9], { pelvis: [-0.5, 89.9, 0], legs: { at: [0, 7, 15] } });
-const LOCKED = clean([2, 194.3, 18], { pelvis: [-0.5, 89.9, 0], legs: { at: [0, 7, 15] } });
+export const LOCKED = clean([2, 194.3, 18], { pelvis: [-0.5, 89.9, 0], legs: { at: [0, 7, 15] } });
 
 const SOLES: Gear = { kind: 'band', through: ['gripL', 'soles', 'gripR'] };
 
