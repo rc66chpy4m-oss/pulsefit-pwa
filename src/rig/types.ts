@@ -10,8 +10,11 @@ export type Side = 'L' | 'R';
 /** Hand or foot fixed to a point. Written for the right side; the left is mirrored. */
 export interface Reach {
   at: V3;
-  /** Measured from the neck or the hips and moving with them, instead of from the world origin: [front, up, outward] */
-  on?: 'chest' | 'hips';
+  /**
+   * Measured from the neck or the hips and moving with them, instead of from the world origin: [front, up, outward].
+   * Arms can also follow the ankle of the same side, along the world axes.
+   */
+  on?: 'chest' | 'hips' | 'ankle';
   /** Direction the elbow or knee points to, in the body's frame: [front, up, outward] */
   pole?: V3;
   /** Arms: palm flat on a surface (`at` is the wrist) instead of holding something */
@@ -45,6 +48,8 @@ export interface Pose {
   tilt?: number;
   /** Heading around the vertical axis, + = turns right */
   turn?: number;
+  /** Rotation of the whole trunk around the spine, + = turns right (lying: rolls onto the right side) */
+  roll?: number;
   /** Spine: + rounds, - arches */
   curve?: number;
   /** Shoulders relative to the hips, + = turns right */
@@ -59,6 +64,8 @@ export interface Pose {
   legs: Pair<Limb>;
   /** Planted foot: pitch of the sole from the floor. Free foot: how far the toes point. */
   foot?: Pair<number>;
+  /** Planted feet: how far the toes turn out. Default: 7 */
+  toesOut?: number;
 }
 
 export type JointName =
@@ -82,7 +89,9 @@ export type Gear =
   | { kind: 'rings'; top: number }
   /** Upholstered surface between two points: bench, seat, backrest */
   | { kind: 'pad'; from: V3; to: V3; half: number; r?: number }
-  | { kind: 'box'; min: V3; max: V3 };
+  | { kind: 'box'; min: V3; max: V3 }
+  /** Plate that moves with both feet */
+  | { kind: 'footplate' };
 
 /**
  * lower = with gravity (inhale), lift = against it (exhale), inhale / exhale = moves that do not

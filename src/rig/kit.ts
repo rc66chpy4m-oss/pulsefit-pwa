@@ -118,11 +118,44 @@ export function pushup(options: PushupOptions = {}): { top: Pose; bottom: Pose; 
   };
 }
 
+/** Knees pointing straight ahead over planted feet, however far the trunk leans */
+export const kneesAhead = (lean: number, out = 0.12): V3 => [Math.cos(lean * RAD), Math.sin(lean * RAD), out];
+
 export const FEET: Reach = { at: [0, ANKLE, 10] };
 export const ARMS_DOWN: Angles = { swing: 2, spread: 8, bend: 12 };
 
 /** Upright on both feet */
 export const STAND: Pose = { pelvis: [-0.5, 90.8, 0], lean: 1, arms: ARMS_DOWN, legs: FEET };
+
+/** Planted foot with the heel raised (+) or dropped (-) while the toes stay where they were */
+export function onToes(degrees: number, [x, z]: readonly [number, number], ground = 0): { at: V3; foot: number } {
+  const c = Math.cos(degrees * RAD);
+  const s = Math.sin(degrees * RAD);
+  return { at: [x + 14.5 - 14.5 * c + 4.8 * s, ground + ANKLE - 4.8 + 14.5 * s + 4.8 * c, z], foot: -degrees };
+}
+
+/** Upright with the feet apart: the hips drop so that both legs stay straight */
+export const standWide = (arms: Pose['arms'], stance: number, toesOut = 7, bend = 0.6): Pose => ({
+  pelvis: [-0.5, ANKLE + Math.sqrt((84 - bend) ** 2 - (stance - 8.5) ** 2), 0],
+  lean: 1,
+  arms,
+  legs: { at: [0, ANKLE, stance], pole: [1, 0, Math.sin(toesOut * RAD)] },
+  toesOut,
+});
+
+/** Shoulders on the floor, hips raised by `rise` degrees around them */
+export function bridge(rise: number, legs: Pose['legs'], foot: Pose['foot'] = 0): Pose {
+  const [cx, cy] = direction(rise);
+  return {
+    pelvis: [-TRUNK + cx * TRUNK, 10 + cy * TRUNK, 0],
+    pivot: [-TRUNK, 10, 0],
+    lean: -90 - rise,
+    neck: 6 + rise,
+    arms: { swing: -rise, spread: 14, bend: 3 },
+    legs,
+    foot,
+  };
+}
 
 /** On the back, knees bent, feet flat. `top` is the height of the surface. */
 export const supine = (top = 0, feet = 42, arms: Pose['arms'] = ARMS_DOWN): Pose => ({
@@ -210,7 +243,7 @@ export const hinge = (pelvis: readonly [number, number], lean: number, arms: Pos
   lean,
   neck: -lean * 0.24,
   arms,
-  legs: { at: [0, ANKLE, stance] },
+  legs: { at: [0, ANKLE, stance], pole: kneesAhead(lean) },
 });
 
 /* ---------- Equipment ---------- */
@@ -328,6 +361,7 @@ export const backOff = ({ mistake = 0, view = 'side', joint = 'waist' }: Options
     return {
       ...pose,
       curve: (pose.curve ?? 0) - arch,
+      neck: (pose.neck ?? 0) + arch / 2,
       arms: mapAngles(pose.arms, shift(-arch / 2)),
       legs: mapAngles(pose.legs, shift(arch / 2)),
     };

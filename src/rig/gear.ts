@@ -160,6 +160,16 @@ export function gearParts(gear: Gear, s: Skeleton): GearPart[] {
     }
     case 'box':
       return box(gear.min, gear.max);
+    case 'footplate': {
+      const solid = SIDES.flatMap((side): Ball[] => {
+        const { heel, toe, footSide } = s.legs[side];
+        const along = unit(sub(toe, heel));
+        const under = mul(unit(cross(along, footSide)), 4.5);
+        const out = side === 'R' ? 9 : -9;
+        return [add(heel, mul(along, -9)), add(toe, mul(along, 9))].map((point) => ({ at: add(add(point, under), [0, 0, out]), r: 2 }));
+      });
+      return [{ style: 'plate', solid, depth: mix3(solid[0].at, solid[3].at, 0.5), bias: -3 }];
+    }
   }
 }
 

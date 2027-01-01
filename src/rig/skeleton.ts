@@ -53,10 +53,12 @@ const isPair = <T,>(value: Pair<T>): value is { L: T; R: T } =>
 export const pick = <T,>(value: Pair<T>, side: Side): T => (isPair(value) ? value[side] : value);
 
 function bodyFrame(pose: Pose): Frame {
-  // Local axes, then side bend, then pitch, then heading
+  // Local axes, then roll, side bend, pitch and heading
   let front: V3 = [1, 0, 0];
   let up: V3 = [0, 1, 0];
   let right: V3 = [0, 0, 1];
+  const roll = pose.roll ?? 0;
+  [front, right] = [rotateToward(front, right, roll), rotateToward(right, mul(front, -1), roll)];
   const tilt = pose.tilt ?? 0;
   [up, right] = [rotateToward(up, right, tilt), rotateToward(right, mul(up, -1), tilt)];
 
@@ -132,9 +134,10 @@ const inFrame = (frame: Frame, v: V3, sign: number): V3 =>
 const flipped = (v: V3): V3 => [v[0], v[1], -v[2]];
 
 /** World position of a fixed hand or foot */
-function targetOf(reach: Reach, sign: number, shared: boolean, neck: V3, chest: Frame, pelvis: V3, hips: Frame): V3 {
+function targetOf(reach: Reach, sign: number, shared: boolean, neck: V3, chest: Frame, pelvis: V3, hips: Frame, ankle: V3 = pelvis): V3 {
   if (reach.on === 'chest') return add(neck, inFrame(chest, reach.at, sign));
   if (reach.on === 'hips') return add(pelvis, inFrame(hips, reach.at, sign));
+  if (reach.on === 'ankle') return add(ankle, [reach.at[0], reach.at[1], reach.at[2] * sign]);
   return shared && sign < 0 ? flipped(reach.at) : reach.at;
 }
 
@@ -171,6 +174,19 @@ export function solvePose(pose: Pose): Skeleton {
   for (const side of ['L', 'R'] as const) {
     const sign = side === 'R' ? 1 : -1;
 
+    const leg = pick(pose.legs, side);
+    const hip = add(pelvis, mul(hips.right, sign * BONES.hipHalf));
+    const planted = isReach(leg);
+    const l = planted
+      ? reachTarget(
+          hip,
+          targetOf(leg, sign, !isPair(pose.legs), neck, chest, pelvis, hips),
+          inFrame(hips, leg.pole ?? KNEE_POLE, sign),
+          BONES.thigh,
+          BONES.shin
+        )
+      : swingLimb(hip, leg, hips, sign, -1, BONES.thigh, BONES.shin);
+
     const arm = pick(pose.arms, side);
     const shoulder = add(shoulderBase, mul(chest.right, sign * BONES.shoulderHalf));
     const flat = isReach(arm) && Boolean(arm.flat);
@@ -178,7 +194,7 @@ export function solvePose(pose: Pose): Skeleton {
     const a = isReach(arm)
       ? reachTarget(
           shoulder,
-          targetOf(arm, sign, !isPair(pose.arms), neck, chest, pelvis, hips),
+          targetOf(arm, sign, !isPair(pose.arms), neck, chest, pelvis, hips, l.end),
           inFrame(chest, arm.pole ?? ELBOW_POLE, sign),
           BONES.upperArm,
           armLower
@@ -198,26 +214,13 @@ export function solvePose(pose: Pose): Skeleton {
     joints[`grip${side}`] = add(wrist, mul(handDir, BONES.hand));
     arms[side] = { side, upper: a.upper, lower: a.lower, fold: a.fold, miss: a.miss, bend: flexion(a.upper, a.lower), flat, handDir };
 
-    const leg = pick(pose.legs, side);
-    const hip = add(pelvis, mul(hips.right, sign * BONES.hipHalf));
-    const planted = isReach(leg);
-    const l = planted
-      ? reachTarget(
-          hip,
-          targetOf(leg, sign, !isPair(pose.legs), neck, chest, pelvis, hips),
-          inFrame(hips, leg.pole ?? KNEE_POLE, sign),
-          BONES.thigh,
-          BONES.shin
-        )
-      : swingLimb(hip, leg, hips, sign, -1, BONES.thigh, BONES.shin);
-
     // Front of the shin: where the toes point when the ankle is at 90 degrees
     const shinFront = unit(sub(mul(l.upper, Math.sin(flexion(l.upper, l.lower) * RAD)), mul(l.fold, Math.cos(flexion(l.upper, l.lower) * RAD))));
     const footAngle = pick(pose.foot ?? 0, side);
     let toeDir: V3;
     let soleUp: V3;
     if (planted) {
-      const yaw = ((pose.turn ?? 0) + sign * 7) * RAD;
+      const yaw = ((pose.turn ?? 0) + sign * (pose.toesOut ?? 7)) * RAD;
       const ahead: V3 = [Math.cos(yaw), 0, Math.sin(yaw)];
       toeDir = rotateToward(ahead, [0, 1, 0], footAngle);
       soleUp = rotateToward([0, 1, 0], mul(ahead, -1), footAngle);
@@ -257,6 +260,7 @@ export function mirrorPose(pose: Pose): Pose {
     pelvis: flipped(pose.pelvis),
     tilt: -(pose.tilt ?? 0),
     turn: -(pose.turn ?? 0),
+    roll: -(pose.roll ?? 0),
     twist: -(pose.twist ?? 0),
     arms: swapSides(pose.arms),
     legs: swapSides(pose.legs),
@@ -322,13 +326,15 @@ function mixPelvis(a: Pose, b: Pose, t: number): V3 {
 export function mixPose(a: Pose, b: Pose, t: number): Pose {
   if (t <= 0) return a;
   if (t >= 1) return b;
-  const number = (key: 'tilt' | 'turn' | 'curve' | 'twist' | 'neck' | 'shrug' | 'protract') => mix(a[key] ?? 0, b[key] ?? 0, t);
+  const number = (key: 'tilt' | 'turn' | 'roll' | 'curve' | 'twist' | 'neck' | 'shrug' | 'protract') => mix(a[key] ?? 0, b[key] ?? 0, t);
   return {
     pelvis: mixPelvis(a, b, t),
     pivot: a.pivot,
     lean: mix(a.lean, b.lean, t),
     tilt: number('tilt'),
     turn: number('turn'),
+    roll: number('roll'),
+    toesOut: mix(a.toesOut ?? 7, b.toesOut ?? 7, t),
     curve: number('curve'),
     twist: number('twist'),
     neck: number('neck'),

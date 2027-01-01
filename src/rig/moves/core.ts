@@ -11,6 +11,7 @@ import {
   flow,
   hang,
   isometric,
+  kneesAhead,
   legsOff,
   onBack,
   outBack,
@@ -156,7 +157,7 @@ const POST: Gear = { kind: 'rod', from: [0, 1, -98], to: [0, 206, -98], r: 3 };
 
 /** Arms hang straight down whatever the trunk does: their swing equals the lean */
 const CARRY: Pose = { ...STAND, arms: { swing: 3, spread: 8, bend: 5 } };
-const PICK_UP: Pose = { ...STAND, pelvis: [-29, 45, 0], lean: 54, neck: -14, arms: { swing: 55, spread: 8, bend: 5 }, legs: { at: [0, 7, 11] } };
+const PICK_UP: Pose = { ...STAND, pelvis: [-29, 45, 0], lean: 54, neck: -14, arms: { swing: 55, spread: 8, bend: 5 }, legs: { at: [0, 7, 11], pole: kneesAhead(54) } };
 const CARRY_STEPS = walk(CARRY, 4);
 const one = (pose: Pose, swing: number): Pose => ({ ...pose, arms: { L: { swing: swing + 4, spread: 18, bend: 16 }, R: { swing, spread: 8, bend: 5 } } });
 const SUITCASE = one(CARRY, 3);

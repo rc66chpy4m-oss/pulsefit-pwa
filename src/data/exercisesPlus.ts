@@ -233,4 +233,79 @@ export const MORE_EXERCISES: ExerciseDefinition[] = [
   exercise('cable_crunch', 'Crunch à la poulie', 'core', ['Abdos'], ['Obliques'], 2, ['gym_machines'], {
     tempo: '2s enroulement – 1s contraction – 3s retour', easier: 'reverse_crunch', harder: 'hanging_knee_raise',
   }),
+
+  // --- Jambes & fessiers, sans matériel (12) ---
+  exercise('sumo_squat', 'Squat sumo', 'legs', ['Adducteurs', 'Fessiers'], ['Quadriceps'], 1, [], {
+    easier: 'glute_bridge', harder: 'cossack_squat', gentle: 'glute_bridge',
+  }),
+  exercise('split_squat', 'Fentes statiques (split squat)', 'legs', ['Quadriceps', 'Fessiers'], ['Ischio-jambiers', 'Gainage'], 2, [], {
+    avoid: ['knees'], easier: 'bodyweight_squat', harder: 'bulgarian_split_squat', gentle: 'glute_bridge',
+  }),
+  exercise('lateral_lunge', 'Fentes latérales', 'legs', ['Fessiers', 'Adducteurs'], ['Quadriceps'], 2, [], {
+    tempo: '2s descente – 1s pause – 1s montée', space: 'living_room', avoid: ['knees'], easier: 'sumo_squat', harder: 'cossack_squat', gentle: 'glute_bridge',
+  }),
+  exercise('cossack_squat', 'Squat cosaque', 'legs', ['Adducteurs', 'Quadriceps'], ['Fessiers', 'Hanches'], 4, [], {
+    tempo: '3s descente – 1s pause – 2s montée', space: 'living_room', avoid: ['knees'], easier: 'lateral_lunge', harder: 'pistol_squat', gentle: 'sumo_squat',
+  }),
+  exercise('shrimp_squat', 'Shrimp squat', 'legs', ['Quadriceps', 'Fessiers'], ['Gainage'], 5, [], {
+    tempo: '3s descente – 1s pause – 2s montée', avoid: ['knees'], easier: 'bulgarian_split_squat', gentle: 'single_leg_glute_bridge',
+  }),
+  exercise('pistol_squat', 'Pistol squat', 'legs', ['Quadriceps', 'Fessiers'], ['Gainage', 'Chevilles'], 5, [], {
+    tempo: '3s descente – 1s pause – 2s montée', avoid: ['knees', 'ankles'], easier: 'assisted_pistol_squat', gentle: 'single_leg_glute_bridge',
+  }),
+  exercise('single_leg_deadlift', 'Soulevé de terre une jambe', 'legs', ['Ischio-jambiers', 'Fessiers'], ['Lombaires', 'Chevilles'], 3, [], {
+    easier: 'glute_bridge', harder: 'db_rdl', gentle: 'single_leg_glute_bridge',
+  }),
+  exercise('hamstring_walkout', 'Pont marché (ischio-jambiers)', 'legs', ['Ischio-jambiers'], ['Fessiers', 'Gainage'], 3, [], {
+    tempo: 'Petits pas contrôlés', easier: 'glute_bridge', harder: 'sliding_leg_curl', gentle: 'glute_bridge',
+  }),
+  exercise('single_leg_calf_raise', 'Mollets sur une jambe', 'legs', ['Mollets'], ['Chevilles'], 2, [], {
+    tempo: '2s montée – 2s contraction – 3s descente', avoid: ['ankles'], easier: 'standing_calf_raise', harder: 'db_calf_raise', gentle: 'standing_calf_raise',
+  }),
+  exercise('donkey_kick', 'Donkey kicks', 'legs', ['Fessiers'], ['Gainage', 'Ischio-jambiers'], 1, [], {
+    tempo: '1s montée – 2s contraction – 2s descente', avoid: ['wrists'], harder: 'single_leg_glute_bridge', gentle: 'glute_bridge',
+  }),
+  exercise('nordic_curl', 'Nordic curl', 'legs', ['Ischio-jambiers'], ['Fessiers', 'Gainage'], 5, [], {
+    tempo: '4s descente – 1s pause – 2s remontée', avoid: ['knees'], easier: 'sliding_leg_curl', gentle: 'glute_bridge',
+  }),
+  exercise('sliding_leg_curl', 'Leg curl glissé (serviette)', 'legs', ['Ischio-jambiers', 'Fessiers'], ['Gainage'], 4, [], {
+    tempo: '2s flexion – 1s pause – 3s extension', easier: 'hamstring_walkout', harder: 'nordic_curl', gentle: 'glute_bridge',
+  }),
+  // --- Jambes & fessiers, avec matériel (12) ---
+  exercise('chair_step_up', 'Montées sur chaise', 'legs', ['Quadriceps', 'Fessiers'], ['Mollets', 'Gainage'], 2, ['chair'], {
+    tempo: '1s montée – 1s pause – 3s descente', avoid: ['knees'], easier: 'split_squat', harder: 'bulgarian_split_squat', gentle: 'glute_bridge',
+  }),
+  exercise('bench_hip_thrust', 'Hip thrust sur banc', 'legs', ['Fessiers'], ['Ischio-jambiers', 'Quadriceps'], 2, ['bench'], {
+    tempo: '2s montée – 1s contraction – 2s descente', easier: 'glute_bridge', harder: 'bb_hip_thrust', gentle: 'glute_bridge',
+  }),
+  exercise('bb_hip_thrust', 'Hip thrust barre', 'legs', ['Fessiers'], ['Ischio-jambiers', 'Quadriceps'], 3, ['barbell', 'bench'], {
+    tempo: '2s montée – 1s contraction – 2s descente', easier: 'bench_hip_thrust', harder: 'bb_deadlift', gentle: 'bench_hip_thrust',
+  }),
+  exercise('bb_front_squat', 'Squat avant barre', 'legs', ['Quadriceps'], ['Fessiers', 'Haut du dos', 'Gainage'], 4, ['barbell'], {
+    space: 'living_room', avoid: ['knees', 'wrists'], easier: 'db_goblet_squat', harder: 'bb_back_squat', gentle: 'bb_hip_thrust',
+  }),
+  exercise('bb_rdl', 'Soulevé de terre roumain barre', 'legs', ['Ischio-jambiers', 'Fessiers'], ['Lombaires', 'Avant-bras'], 3, ['barbell'], {
+    tempo: '3s descente – 1s étirement – 1s montée', space: 'living_room', avoid: ['lower_back'], easier: 'db_rdl', harder: 'bb_deadlift', gentle: 'bb_hip_thrust',
+  }),
+  exercise('db_walking_lunge', 'Fentes marchées haltères', 'legs', ['Quadriceps', 'Fessiers'], ['Ischio-jambiers', 'Avant-bras'], 3, ['dumbbells'], {
+    tempo: '2s descente – 1s pause – 1s montée', space: 'living_room', avoid: ['knees'], easier: 'forward_lunge', harder: 'db_bulgarian_squat', gentle: 'db_rdl',
+  }),
+  exercise('db_calf_raise', 'Mollets debout haltères', 'legs', ['Mollets'], ['Chevilles', 'Avant-bras'], 2, ['dumbbells'], {
+    tempo: '2s montée – 2s contraction – 3s descente', easier: 'standing_calf_raise', gentle: 'standing_calf_raise',
+  }),
+  exercise('band_lateral_walk', 'Pas latéraux élastique', 'legs', ['Fessiers'], ['Quadriceps', 'Hanches'], 1, ['bands'], {
+    tempo: 'Pas lents, tension constante', harder: 'lateral_lunge',
+  }),
+  exercise('band_glute_kickback', 'Kickback fessier élastique', 'legs', ['Fessiers'], ['Ischio-jambiers'], 1, ['bands', 'chair'], {
+    tempo: '1s extension – 1s contraction – 2s retour', easier: 'donkey_kick', harder: 'bench_hip_thrust',
+  }),
+  exercise('machine_leg_press', 'Presse à cuisses', 'legs', ['Quadriceps', 'Fessiers'], ['Ischio-jambiers'], 2, ['gym_machines'], {
+    easier: 'bodyweight_squat', harder: 'bb_back_squat', gentle: 'machine_leg_curl',
+  }),
+  exercise('machine_leg_curl', 'Leg curl allongé (machine)', 'legs', ['Ischio-jambiers'], ['Mollets'], 1, ['gym_machines'], {
+    tempo: '2s flexion – 1s contraction – 3s retour', harder: 'sliding_leg_curl',
+  }),
+  exercise('machine_leg_extension', 'Leg extension (machine)', 'legs', ['Quadriceps'], [], 1, ['gym_machines'], {
+    tempo: '2s extension – 1s contraction – 3s retour', avoid: ['knees'], harder: 'machine_leg_press', gentle: 'wall_sit',
+  }),
 ];

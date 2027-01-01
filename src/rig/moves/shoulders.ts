@@ -9,6 +9,7 @@ import {
   flow,
   hinge,
   isometric,
+  kneesAhead,
   outBack,
   toward,
   upDown,
@@ -125,7 +126,7 @@ const clean = (at: V3, body: Partial<Pose>, pole: V3 = [0.1, -1, 0.6]): Pose => 
   ...body,
   arms: { L: { swing: 4, spread: 22, bend: 14 }, R: { at, pole } },
 });
-const HIKE = clean([-5, 49, 4], { pelvis: [-25, 79, 0], lean: 58, neck: -14, legs: { at: [0, 7, 15] } });
+const HIKE = clean([-5, 49, 4], { pelvis: [-25, 79, 0], lean: 58, neck: -14, legs: { at: [0, 7, 15], pole: kneesAhead(58) } });
 const CLEAN_MID = clean([19, 99, 13], { pelvis: [-4, 89.5, 0], lean: 8, legs: { at: [0, 7, 15] } });
 const RACK = clean([14, 133.5, 9], { pelvis: [-0.5, 89.9, 0], legs: { at: [0, 7, 15] } });
 const LOCKED = clean([2, 194.3, 18], { pelvis: [-0.5, 89.9, 0], legs: { at: [0, 7, 15] } });

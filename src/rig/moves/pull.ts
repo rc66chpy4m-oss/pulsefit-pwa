@@ -13,6 +13,7 @@ import {
   headOff,
   hinge,
   isometric,
+  kneesAhead,
   outBack,
   prone,
   pullupBar,
@@ -146,7 +147,7 @@ const gorilla = (right: V3): Pose => ({
   lean: 80,
   neck: -18,
   arms: { L: { at: [17, 21.5, -15], pole: [-1, -0.3, 0.3] }, R: { at: right, pole: [-1, -0.4, 0.2] } },
-  legs: { at: [0, 7, 25] },
+  legs: { at: [0, 7, 25], pole: kneesAhead(80, 0.35) },
 });
 
 /* Chest on an inclined bench */
