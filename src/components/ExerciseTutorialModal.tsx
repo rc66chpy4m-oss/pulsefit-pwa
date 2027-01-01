@@ -252,6 +252,9 @@ const TutorialContent: React.FC<TutorialContentProps> = ({ exercise, replaces, o
                     <span className="min-w-0 flex-1">
                       <span className="block text-sub text-ink-2">
                         {label} · Niv. {target.difficulty}
+                        {target.equipmentRequired
+                          .filter((item) => item !== 'bodyweight')
+                          .map((item) => ` · ${EQUIPMENT_LABELS[item]}`)}
                       </span>
                       <span className="block truncate text-body font-semibold text-ink">{target.name}</span>
                     </span>

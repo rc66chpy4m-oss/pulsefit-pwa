@@ -463,7 +463,7 @@ export const PULL_MOVES: Record<string, MoveSpec> = {
   towel_isometric_row: {
     ...isometric(seated([47, 44, 11], -3), seated([20, 40, 17], -7)),
     thirdView: 'quarter',
-    gear: [{ kind: 'strap', through: ['gripL', 'toeL', 'toeR', 'gripR'] }],
+    gear: [{ kind: 'band', through: ['gripL', 'toeL', 'toeR', 'gripR'] }],
     fault: rounded({ mistake: 0 }),
   },
   band_seated_row: {

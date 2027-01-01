@@ -5,7 +5,7 @@ import {
   STORAGE_KEY,
   SYNC_META_KEY,
 } from '../config';
-import { AppData, SyncMeta, getTodayDateString } from '../types';
+import { AppData, EquipmentItem, PlannedExercise, SyncMeta, WorkoutProgram, getTodayDateString } from '../types';
 
 export function createDefaultAppData(): AppData {
   const nowIso = new Date().toISOString();
@@ -147,6 +147,8 @@ export function migrateAndMerge(parsed: Partial<AppData>): AppData {
     healthMetrics: Array.isArray(parsed.healthMetrics) ? parsed.healthMetrics : [],
   };
 
+  merged.programs = withoutUnavailableBand(merged.programs, merged.profile.equipment);
+
   // Reset daily challenge counter if day changed
   const today = getTodayDateString();
   if (merged.dailyGoals.lastChallengeDate !== today) {
@@ -155,6 +157,28 @@ export function migrateAndMerge(parsed: Partial<AppData>): AppData {
   }
 
   return merged;
+}
+
+/**
+ * This exercise used to be listed with a towel but needs a band. Programs generated for people
+ * without a band get its bodyweight equivalent; exercises added by hand are left alone.
+ */
+function withoutUnavailableBand(programs: WorkoutProgram[], equipment: EquipmentItem[]): WorkoutProgram[] {
+  const outdated = (pe: PlannedExercise) => pe.exerciseId === 'towel_isometric_row' && pe.id.startsWith('m_');
+  if (equipment.includes('bands') || !programs.some((p) => p.sessions.some((s) => s.exercises.some(outdated)))) {
+    return programs;
+  }
+  return programs.map((program) => ({
+    ...program,
+    sessions: program.sessions.map((session) => ({
+      ...session,
+      exercises: session.exercises.flatMap((pe) => {
+        if (!outdated(pe)) return [pe];
+        if (session.exercises.some((other) => other.exerciseId === 'wyt_floor')) return [];
+        return [{ ...pe, exerciseId: 'wyt_floor', targetValue: 10 }];
+      }),
+    })),
+  }));
 }
 
 export function saveAppData(data: AppData, touchModified = true): AppData {

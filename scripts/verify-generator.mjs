@@ -6,6 +6,9 @@
  * that would alter a generated program makes this fail. Each equipment group is independent, so
  * they are shared between a few threads.
  *
+ * Whatever the baseline says, no program may need equipment the person does not have, last much
+ * longer than the time they chose, or show a duration that does not match its content.
+ *
  *   node scripts/verify-generator.mjs            compare with the recorded baseline
  *   node scripts/verify-generator.mjs --record   record a new baseline (intentional changes only)
  */
@@ -18,6 +21,7 @@ import { loadSource } from './load-source.mjs';
 
 const BASELINE = fileURLToPath(new URL('./generator-baseline.json', import.meta.url));
 
+const DURATIONS = [15, 25, 30, 40, 60];
 const EQUIPMENT = [
   [], ['chair'], ['table'], ['towel'], ['pullup_bar'], ['dip_bars'], ['rings'], ['dumbbells'],
   ['dumbbells', 'bench'], ['dumbbells', 'chair'], ['bands'], ['kettlebell'], ['barbell', 'bench'],
@@ -36,15 +40,26 @@ const LEVELS = [
 ];
 
 async function hashGroups(part, parts) {
-  const { generateAdaptiveProgram, createDefaultAppData } = await loadSource(`
+  const { generateAdaptiveProgram, createDefaultAppData, getExerciseById, EXERCISES, EACH_SIDE, ISOLATION, DESCRIBED_TEMPO, sessionMinutes } = await loadSource(`
     export { generateAdaptiveProgram } from './src/engine/programGenerator';
     export { createDefaultAppData } from './src/services/storage';
+    export { getExerciseById, EXERCISES } from './src/data/exercises';
+    export { EACH_SIDE, ISOLATION, DESCRIBED_TEMPO, sessionMinutes } from './src/engine/timing';
   `);
   const base = createDefaultAppData();
   const groups = {};
+  const problems = new Set();
   let count = 0;
+  for (const id of [...EACH_SIDE, ...ISOLATION, ...Object.keys(DESCRIBED_TEMPO)]) {
+    if (!getExerciseById(id)) problems.add(`timing.ts mentions ${id}, which does not exist`);
+  }
+  for (const { id, isTimed, tempo } of EXERCISES) {
+    const written = tempo.match(/\d+(?:[.,]\d+)?\s*s/g)?.length === 3;
+    if (!isTimed && !written && !DESCRIBED_TEMPO[id]) problems.add(`${id} has no known duration per rep`);
+  }
   for (const equipment of EQUIPMENT.filter((_, i) => i % parts === part)) {
     const hash = createHash('sha256');
+    let index = 0;
     for (const goal of GOALS)
       for (const silentMode of [true, false])
         for (const sensitiveJoints of JOINTS)
@@ -56,7 +71,7 @@ async function hashGroups(part, parts) {
                   experienceLevel, preferredTimeOfDay,
                   homeNoEquipmentOnly: equipment.length === 1,
                   focusAreas: ['legs', 'core', 'upper_body'],
-                  sessionDurationMin: 60,
+                  sessionDurationMin: DURATIONS[index++ % DURATIONS.length],
                   preferredDays: ['mon', 'tue', 'wed', 'thu'],
                   sittingHoursPerDay: push < 10 ? 'over_7h' : '4_7h',
                   mobilityAssessment: {
@@ -70,12 +85,20 @@ async function hashGroups(part, parts) {
                   pushupsMax: push, squatsMax: squat, plankMaxSec: plank, pushupsVariant: variant, pullupsMax: pull,
                 };
                 const { name, goal: programGoal, recommendationReasons, sessions } = generateAdaptiveProgram(profile, benchmark);
+                for (const { exercises, estimatedMinutes } of sessions) {
+                  for (const { exerciseId } of exercises) {
+                    const missing = getExerciseById(exerciseId).equipmentRequired.filter((item) => !equipment.includes(item));
+                    if (missing.length > 0) problems.add(`${exerciseId} planned without ${missing} (equipment: ${equipment})`);
+                  }
+                  if (estimatedMinutes !== sessionMinutes(exercises, profile)) problems.add('a displayed duration does not match its session');
+                  if (estimatedMinutes > profile.sessionDurationMin + 5) problems.add(`${estimatedMinutes} min planned for ${profile.sessionDurationMin} (${goal}, ${experienceLevel}, equipment: ${equipment})`);
+                }
                 hash.update(JSON.stringify({ name, programGoal, recommendationReasons, sessions }));
                 count++;
               }
     groups[equipment.slice(1).join('+') || 'none'] = hash.digest('hex').slice(0, 24);
   }
-  return { groups, count };
+  return { groups, count, problems: [...problems] };
 }
 
 if (!isMainThread) {
@@ -96,6 +119,12 @@ const count = results.reduce((sum, result) => sum + result.count, 0);
 const found = Object.assign({}, ...results.map((result) => result.groups));
 // Same order as the grid, whatever the number of threads
 const groups = Object.fromEntries(EQUIPMENT.map((items) => items.slice(1).join('+') || 'none').map((key) => [key, found[key]]));
+
+const problems = [...new Set(results.flatMap((result) => result.problems))];
+if (problems.length > 0) {
+  console.error(`${problems.length} problem(s):\n${problems.slice(0, 20).map((p) => `- ${p}`).join('\n')}`);
+  process.exit(1);
+}
 
 if (process.argv.includes('--record')) {
   writeFileSync(BASELINE, JSON.stringify({ profiles: count, groups }, null, 2) + '\n');

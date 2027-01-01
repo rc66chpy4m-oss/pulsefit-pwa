@@ -371,14 +371,14 @@ export const COACHING_PART_A: Record<string, ExerciseCoachingGuide> = {
   towel_isometric_row: {
     setupChecklist: [
       'Assis au sol jambes tendues (ou légèrement fléchies si ischios raides).',
-      'Serviette solide passée autour de la plante des pieds.',
+      'Élastique solide passé autour de la plante des pieds.',
       'Mains en prise ferme, poignets neutres et épaules abaissées.',
       'Regard horizontal devant toi.',
     ],
     detailedSteps: [
-      { title: 'Placement assis', action: 'Colonne longue, poitrine sortie et tension initiale dans la serviette.', breath: 'Neutre', postureCue: 'Dos strictement droit' },
+      { title: 'Placement assis', action: 'Colonne longue, poitrine sortie et tension initiale dans l’élastique.', breath: 'Neutre', postureCue: 'Dos strictement droit' },
       { title: 'Mise en tension', action: 'Engage les omoplates vers l’arrière avant de tirer avec les bras.', breath: 'Inspire · prêt', postureCue: 'Épaules loin oreilles' },
-      { title: 'Maintien actif', action: 'Tire les coudes vers les hanches à 75–85 % d’intensité continue.', breath: 'Respire fluide', postureCue: 'Écarte la serviette' },
+      { title: 'Maintien actif', action: 'Tire les coudes vers les hanches à 75–85 % d’intensité continue.', breath: 'Respire fluide', postureCue: 'Écarte l’élastique' },
       { title: 'Respiration contrôlée', action: 'Enchaîne des respirations courtes sans jamais arrondir le dos.', breath: 'Expire lentement', postureCue: 'Relâchement progressif' },
     ],
     feelTarget: 'Contraction intense du grand dorsal, des rhomboïdes et des biceps.',
@@ -391,8 +391,8 @@ export const COACHING_PART_A: Record<string, ExerciseCoachingGuide> = {
       { mistake: 'Tirer seulement des avant-bras', why: 'Le dos reste inactif.', correction: 'Pense à reculer les coudes vers tes poches.' },
       { mistake: 'Blocage respiratoire complet', why: 'Fait monter la pression et coupe l’endurance.', correction: 'Souffle régulièrement comme un pneu.' },
     ],
-    coachTip: 'Cherche à « casser » ou écarter la serviette latéralement : l’activation du dos double instantanément.',
-    jointTip: 'Très sûr pour le dos et les épaules ; pense à changer de serviette si elle est usée.',
+    coachTip: 'Cherche à écarter l’élastique latéralement : l’activation du dos double instantanément.',
+    jointTip: 'Très sûr pour le dos et les épaules ; pense à changer d’élastique s’il est usé.',
   },
   floor_pull_slides: {
     setupChecklist: [

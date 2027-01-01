@@ -8,6 +8,7 @@ import {
   getPhotoMilestones,
   isMonthlyBenchmarkDue,
 } from '../engine/progression';
+import { sessionMinutes } from '../engine/timing';
 import { ActiveWorkoutSnapshot } from '../services/activeWorkoutStore';
 import { AppData, DAY_LABELS, WorkoutSession, getTodayDayOfWeek } from '../types';
 import { Button } from '../ui/Button';
@@ -152,7 +153,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
             <dl className="mt-5 flex gap-6">
               {(
                 [
-                  [`~${todaySession.estimatedMinutes}`, 'minutes'],
+                  [`~${sessionMinutes(todaySession.exercises, data.profile)}`, 'minutes'],
                   [countPhase('warmup'), 'Échauffement'],
                   [mainCount, 'Corps séance'],
                   [countPhase('cooldown'), 'Retour calme'],

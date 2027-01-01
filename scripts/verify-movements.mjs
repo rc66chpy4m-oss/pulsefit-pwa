@@ -7,6 +7,7 @@
  *  - the load rises while exhaling and comes down while inhaling
  *  - the written breathing cue never contradicts the movement
  *  - no two exercises share the same animation
+ *  - the equipment drawn is the equipment asked for
  */
 import { loadSource } from './load-source.mjs';
 
@@ -148,6 +149,16 @@ for (const exercise of EXERCISES) {
   const signature = JSON.stringify([movement.keys, movement.gear]);
   if (signatures.has(signature)) fail(`same animation as ${signatures.get(signature)}`);
   signatures.set(signature, exercise.id);
+
+  // What the animation shows and what the catalog asks for must be the same thing
+  const shown = new Set((movement.gear ?? []).map((gear) => gear.kind));
+  for (const [item, ...kinds] of [['bands', 'band'], ['dumbbells', 'dumbbells', 'dumbbell'], ['barbell', 'barbell'], ['kettlebell', 'kettlebell']]) {
+    const drawn = kinds.some((kind) => shown.has(kind));
+    if (drawn !== exercise.equipmentRequired.includes(item)) fail(drawn ? `shows ${item} but is not tagged with it` : `is tagged ${item} but the animation shows none`);
+  }
+  if (shown.has('cable') && !exercise.equipmentRequired.includes('gym_machines')) fail('shows a cable but is not tagged as a machine');
+  if ((shown.has('rings') || shown.has('strap')) && !exercise.equipmentRequired.includes('rings')) fail('shows rings or straps but is not tagged with them');
+  if (guide?.setupChecklist.some((line) => /^élastique/i.test(line)) && !exercise.equipmentRequired.includes('bands')) fail('the text needs a band but the exercise is not tagged with it');
 
   if (verbose) {
     const seconds = movement.phases.map((phase) => phase.seconds).join('-');

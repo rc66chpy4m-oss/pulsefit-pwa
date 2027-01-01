@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { BookOpen, Calendar, Dumbbell, Edit3, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { EXERCISES, getExerciseById } from '../data/exercises';
+import { exerciseSeconds, restSecondsFor, sessionMinutes } from '../engine/timing';
 import { cx } from '../lib/cx';
 import { lazyView, whenIdle } from '../lib/lazyView';
 import {
@@ -172,7 +173,9 @@ const WeekPlan: React.FC<Pick<ProgramsTabProps, 'data' | 'onStartSession'>> = ({
                 {session ? (
                   <>
                     <p className="text-body font-semibold text-ink">{session.title}</p>
-                    <p className="text-sub text-ink-2">{session.rationale}</p>
+                    <p className="tnum text-sub text-ink-2">
+                      ~{sessionMinutes(session.exercises, data.profile)} min · {session.rationale}
+                    </p>
                   </>
                 ) : (
                   <p className="text-body text-ink-3">
@@ -234,6 +237,10 @@ const SessionEditor: React.FC<
     (exercise: ExerciseDefinition) => {
       if (!session) return;
       const isMobility = exercise.category === 'mobility';
+      const targetValue = exercise.isTimed ? 30 : 10;
+      // The setting acts as a personal pace: 75 s means the recommended rest
+      const pace = data.settings.defaultRestSeconds / 75;
+      const rest = Math.round((restSecondsFor(exercise, targetValue, data.profile) * pace) / 5) * 5;
       save([
         ...session.exercises,
         {
@@ -241,13 +248,13 @@ const SessionEditor: React.FC<
           exerciseId: exercise.id,
           phase: isMobility ? 'warmup' : 'main',
           sets: isMobility ? 1 : 3,
-          targetValue: exercise.isTimed ? 30 : 10,
-          restSeconds: isMobility ? 15 : data.settings.defaultRestSeconds,
+          targetValue,
+          restSeconds: isMobility ? 15 : Math.max(15, Math.min(300, rest)),
         },
       ]);
       setPicking(false);
     },
-    [data.settings.defaultRestSeconds, save, session]
+    [data.profile, data.settings.defaultRestSeconds, save, session]
   );
 
   if (!session) return null;
@@ -261,6 +268,12 @@ const SessionEditor: React.FC<
           </Chip>
         ))}
       </div>
+
+      {session.exercises.length > 0 && (
+        <p role="status" className="tnum text-sub text-ink-2">
+          Durée estimée : ~{sessionMinutes(session.exercises, data.profile)} min, repos et installation compris
+        </p>
+      )}
 
       {session.exercises.length === 0 ? (
         <Card>
@@ -277,7 +290,9 @@ const SessionEditor: React.FC<
               <li key={pe.id} className="hairline rounded-card bg-surface p-4 shadow-card">
                 <div className="mb-3 flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sub font-medium text-ink-2">{PHASE_LABELS[pe.phase]}</p>
+                    <p className="tnum text-sub font-medium text-ink-2">
+                      {PHASE_LABELS[pe.phase]} · ~{Math.max(1, Math.round(exerciseSeconds(pe, data.profile) / 60))} min
+                    </p>
                     {def ? (
                       <button
                         type="button"

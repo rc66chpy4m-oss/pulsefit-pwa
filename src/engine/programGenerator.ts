@@ -4,7 +4,6 @@ import {
   DAY_LABELS,
   DAY_ORDER,
   DayOfWeek,
-  ExerciseCategory,
   ExerciseDefinition,
   MainGoal,
   PlannedExercise,
@@ -14,6 +13,7 @@ import {
   WorkoutProgram,
   WorkoutSession,
 } from '../types';
+import { exerciseSeconds, needsRecovery, restSecondsFor, sessionMinutes, sessionSeconds } from './timing';
 
 const SPACE_RANK: Record<SpaceAvailable, number> = {
   small_room: 1,
@@ -195,7 +195,6 @@ function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): Exercise
   const hasDumbbells = eq.includes('dumbbells');
   const hasTable = eq.includes('table');
   const hasBands = eq.includes('bands');
-  const hasTowel = eq.includes('towel');
   const pullMax = bm.pullupsMax ?? 0;
 
   if (hasBar && pullMax >= 1) {
@@ -218,8 +217,6 @@ function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): Exercise
     list.push(getSafeVariant(profile.sensitiveJoints.includes('lower_back') ? 'db_one_arm_row' : 'db_bent_over_row', profile));
   } else if (hasTable) {
     list.push(getSafeVariant('table_inverted_row', profile));
-  } else if (hasTowel) {
-    list.push(getSafeVariant('towel_isometric_row', profile));
   } else {
     list.push(getSafeVariant('wyt_floor', profile));
   }
@@ -437,23 +434,66 @@ function computeTargetValue(
   return Math.max(3, Math.min(35, adjusted));
 }
 
-function computeRestSeconds(profile: UserProfile, ex: ExerciseDefinition): number {
-  let rest = 75;
-  if (profile.goal === 'strength') rest = 120;
-  else if (profile.goal === 'muscle') rest = 80;
-  else if (profile.goal === 'explosive') rest = 105;
-  else if (profile.goal === 'endurance' || profile.goal === 'fat_loss') rest = 45;
-  else rest = 65;
+/**
+ * Brings a session close to the chosen length. Sets go first, then the last exercises; the first
+ * two and the back work of people who sit all day are protected.
+ */
+function fitToDuration(
+  session: { warmup: PlannedExercise[]; main: PlannedExercise[]; cooldown: PlannedExercise[] },
+  profile: UserProfile
+): PlannedExercise[] {
+  const target = profile.sessionDurationMin * 60;
+  let { warmup, cooldown } = session;
+  const main = session.main.map((pe) => ({ ...pe }));
+  const all = () => [...warmup, ...main, ...cooldown];
+  const tooLong = () => sessionSeconds(all(), profile) > target * 1.08;
 
-  if (profile.preferences.trainingStyle === 'circuit') rest = Math.max(25, rest - 30);
-  else if (profile.preferences.trainingStyle === 'micro') rest = 60;
+  const lowerSets = (floor: number, from = 0) => {
+    for (let sets = 5; sets > floor; sets--) {
+      for (let i = main.length - 1; i >= from && tooLong(); i--) if (main[i].sets === sets) main[i].sets--;
+    }
+  };
+  const dropExercises = (keep: number) => {
+    const isPull = (pe: PlannedExercise) => getExerciseById(pe.exerciseId)?.category === 'pull';
+    for (let i = main.length - 1; i >= 1 && main.length > keep && tooLong(); i--) {
+      const lastPull = isPull(main[i]) && main.filter(isPull).length === 1;
+      if (!(lastPull && profile.sittingHoursPerDay === 'over_7h')) main.splice(i, 1);
+    }
+  };
 
-  if (profile.recovery.sleepHours === 'under_6h' || profile.recovery.stressLevel === 'high') {
-    rest += 15;
+  lowerSets(3);
+  if (tooLong() && profile.sessionDurationMin <= 30) {
+    warmup = warmup.slice(0, profile.sessionDurationMin <= 15 ? 2 : 3);
+    cooldown = cooldown.slice(0, profile.sessionDurationMin <= 15 ? 1 : 2);
   }
+  dropExercises(5);
+  lowerSets(2, 2);
+  dropExercises(3);
+  lowerSets(2);
+  dropExercises(2);
+  // Very short sessions: shorter sets, the longest first, then a single set of the second exercise
+  const shortest = new Map(main.map((pe) => [pe, Math.ceil(pe.targetValue * 0.6)]));
+  while (tooLong()) {
+    const [longest] = main
+      .filter((pe) => pe.targetValue > shortest.get(pe)!)
+      .sort((a, b) => exerciseSeconds(b, profile) - exerciseSeconds(a, profile));
+    if (!longest) break;
+    const isTimed = getExerciseById(longest.exerciseId)?.isTimed;
+    longest.targetValue = Math.max(shortest.get(longest)!, longest.targetValue - (isTimed ? 5 : 1));
+  }
+  lowerSets(1, 1);
 
-  if (ex.category === 'mobility') rest = 15;
-  return rest;
+  // Room left: more work on the first exercises, unless the body needs to recover
+  if (!needsRecovery(profile)) {
+    for (let sets = 2; sets < 5; sets++) {
+      for (const pe of main) {
+        if (pe.sets !== sets || sessionSeconds(all(), profile) >= target * 0.95) continue;
+        pe.sets++;
+        if (tooLong()) pe.sets--;
+      }
+    }
+  }
+  return all();
 }
 
 function computeSets(profile: UserProfile, ex: ExerciseDefinition): number {
@@ -659,6 +699,11 @@ export function generateAdaptiveProgram(
     reasons.push(`Spécialisation intégrée : ${skillMap[profile.skillGoal]}.`);
   }
 
+  // 10. Durée
+  reasons.push(
+    `Séries et repos ajustés à ton niveau, à ton objectif et à chaque exercice pour tenir dans tes ${profile.sessionDurationMin} minutes.`
+  );
+
   const days =
     profile.preferredDays.length > 0 ? [...profile.preferredDays] : (['mon', 'wed', 'fri'] as DayOfWeek[]);
   days.sort((a, b) => DAY_ORDER.indexOf(a) - DAY_ORDER.indexOf(b));
@@ -779,18 +824,21 @@ export function generateAdaptiveProgram(
       uniqueMain[uniqueMain.length - 1] = pullList[0];
     }
 
-    const mainExercises: PlannedExercise[] = uniqueMain.map((ex, i) => ({
-      id: `m_${day}_${i}_${ex.id}`,
-      exerciseId: ex.id,
-      phase: 'main',
-      sets: computeSets(profile, ex),
-      targetValue: computeTargetValue(ex, profile, latestBenchmark),
-      restSeconds: computeRestSeconds(profile, ex),
-      note:
-        ex.category === 'push' && profile.sensitiveJoints.includes('wrists')
-          ? 'Poignets neutres protégés'
-          : undefined,
-    }));
+    const mainExercises: PlannedExercise[] = uniqueMain.map((ex, i) => {
+      const targetValue = computeTargetValue(ex, profile, latestBenchmark);
+      return {
+        id: `m_${day}_${i}_${ex.id}`,
+        exerciseId: ex.id,
+        phase: 'main',
+        sets: computeSets(profile, ex),
+        targetValue,
+        restSeconds: restSecondsFor(ex, targetValue, profile),
+        note:
+          ex.category === 'push' && profile.sensitiveJoints.includes('wrists')
+            ? 'Poignets neutres protégés'
+            : undefined,
+      };
+    });
 
     const rationaleParts: string[] = [];
     if (conflict.reason) rationaleParts.push(conflict.reason);
@@ -804,21 +852,22 @@ export function generateAdaptiveProgram(
       rationaleParts.push('Séries classiques avec récupération calibrée.');
     }
 
-    const allEx = [
-      ...warmup.map((w) => ({ ...w, id: `wu_${day}_${w.exerciseId}` })),
-      ...mainExercises,
-      ...cooldown.map((c) => ({ ...c, id: `cd_${day}_${c.exerciseId}` })),
-    ];
-
-    const categoryCount = (cat: ExerciseCategory) =>
-      uniqueMain.filter((e) => e.category === cat).length;
+    const allEx = fitToDuration(
+      {
+        warmup: warmup.map((w) => ({ ...w, id: `wu_${day}_${w.exerciseId}` })),
+        main: mainExercises,
+        cooldown: cooldown.map((c) => ({ ...c, id: `cd_${day}_${c.exerciseId}` })),
+      },
+      profile
+    );
+    const mainCount = allEx.filter((pe) => pe.phase === 'main').length;
 
     return {
       id: `session_${day}_${idx}`,
       dayOfWeek: day,
       title,
-      focusLabel: `${focusLabel} (${categoryCount('push') + categoryCount('pull') + categoryCount('legs') + categoryCount('core')} exos)`,
-      estimatedMinutes: profile.sessionDurationMin,
+      focusLabel: `${focusLabel} (${mainCount} exos)`,
+      estimatedMinutes: sessionMinutes(allEx, profile),
       rationale: rationaleParts.join(' '),
       exercises: allEx,
     };

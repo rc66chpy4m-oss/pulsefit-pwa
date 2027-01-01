@@ -145,7 +145,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 onChange={onToggleSilentMode}
               />
               <div className="flex min-h-[60px] items-center justify-between gap-3">
-                <span className="text-body font-medium text-ink">Repos par défaut (sec)</span>
+                <span>
+                  <span className="block text-body font-medium text-ink">Repos par défaut (sec)</span>
+                  <span className="block text-sub text-ink-2">Base pour les exercices ajoutés, adaptée à chacun.</span>
+                </span>
                 <NumberField
                   ariaLabel="Repos par défaut en secondes"
                   min={15}

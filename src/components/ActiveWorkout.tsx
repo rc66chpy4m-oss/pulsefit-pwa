@@ -20,6 +20,7 @@ import type { LucideIcon } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
 import { getExerciseById } from '../data/exercises';
 import { applyProgressiveOverload } from '../engine/progression';
+import { EACH_SIDE, restSecondsFor, sessionMinutes } from '../engine/timing';
 import { cx } from '../lib/cx';
 import { lazyView, whenIdle } from '../lib/lazyView';
 import { ActiveWorkoutSnapshot, WorkingExercise, saveActiveWorkout } from '../services/activeWorkoutStore';
@@ -78,7 +79,7 @@ const ENERGY_OPTIONS: ReadonlyArray<{
     icon: Flame,
     tone: 'bg-warn/15 text-warn-ink',
     title: 'En feu',
-    text: () => 'Bonus optionnel : +1 série sur les exercices principaux',
+    text: (minutes) => `Bonus optionnel : +1 série sur les exercices principaux (~${minutes} min)`,
   },
   {
     id: 'normal',
@@ -92,7 +93,7 @@ const ENERGY_OPTIONS: ReadonlyArray<{
     icon: BatteryCharging,
     tone: 'bg-ok/15 text-ok-ink',
     title: 'Fatigué / Courbaturé',
-    text: () => 'Adapté en douceur : -20 % de volume et +20s de repos',
+    text: (minutes) => `Adapté en douceur : -20 % de volume et +20s de repos (~${minutes} min)`,
   },
 ];
 
@@ -373,9 +374,14 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     const newDef = getExerciseById(newExerciseId);
     if (!newDef) return;
     const targetValue = newDef.isTimed ? 30 : currentItem.targetValue;
+    // The rest follows the new exercise and keeps any change made to the old one
+    const before = currentDef ? restSecondsFor(currentDef, currentItem.targetValue, data.profile) : 0;
+    const ratio = before > 0 ? currentItem.restSeconds / before : 1;
+    const rest = restSecondsFor(newDef, targetValue, data.profile) * ratio;
+    const restSeconds = Math.max(0, Math.min(300, Math.round(rest / 5) * 5));
     setItems((prev) =>
       prev.map((item, index) =>
-        index === currentIndex ? { ...item, exerciseId: newExerciseId, targetValue } : item
+        index === currentIndex ? { ...item, exerciseId: newExerciseId, targetValue, restSeconds } : item
       )
     );
     setInputValue(targetValue);
@@ -412,7 +418,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                 </span>
                 <span>
                   <span className="block text-title3 text-ink">{title}</span>
-                  <span className="block text-sub text-ink-2">{text(session.estimatedMinutes)}</span>
+                  <span className="block text-sub text-ink-2">{text(sessionMinutes(adaptExercisesForEnergy(session, id), data.profile))}</span>
                 </span>
               </button>
             ))}
@@ -528,7 +534,8 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                 </p>
                 <p className="tnum text-sub text-ink-2">
                   Cible : {currentItem.targetValue}
-                  {unit} · Repos {currentItem.restSeconds}s
+                  {unit}
+                  {EACH_SIDE.has(currentItem.exerciseId) ? ' par côté' : ''} · Repos {currentItem.restSeconds}s
                 </p>
               </Stepper>
               {currentDef.isTimed && (

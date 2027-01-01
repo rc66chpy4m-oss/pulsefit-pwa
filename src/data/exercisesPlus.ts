@@ -268,7 +268,7 @@ export const MORE_EXERCISES: ExerciseDefinition[] = [
   exercise('nordic_curl', 'Nordic curl', 'legs', ['Ischio-jambiers'], ['Fessiers', 'Gainage'], 5, [], {
     tempo: '4s descente – 1s pause – 2s remontée', avoid: ['knees'], easier: 'sliding_leg_curl', gentle: 'glute_bridge',
   }),
-  exercise('sliding_leg_curl', 'Leg curl glissé (serviette)', 'legs', ['Ischio-jambiers', 'Fessiers'], ['Gainage'], 4, [], {
+  exercise('sliding_leg_curl', 'Leg curl glissé (serviette)', 'legs', ['Ischio-jambiers', 'Fessiers'], ['Gainage'], 4, ['towel'], {
     tempo: '2s flexion – 1s pause – 3s extension', easier: 'hamstring_walkout', harder: 'nordic_curl', gentle: 'glute_bridge',
   }),
   // --- Jambes & fessiers, avec matériel (12) ---
