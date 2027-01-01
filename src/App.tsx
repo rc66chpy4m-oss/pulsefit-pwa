@@ -1,23 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import {
-  BarChart3,
-  CalendarDays,
-  Cloud,
-  CloudOff,
-  Flame,
-  Settings,
-  AlertTriangle,
-} from 'lucide-react';
-import { ActiveWorkout } from './components/ActiveWorkout';
-import { OnboardingWizard } from './components/OnboardingWizard';
-import { ProgramsTab } from './components/ProgramsTab';
-import { SettingsTab } from './components/SettingsTab';
-import { StatsTab } from './components/StatsTab';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { SideNav, TabBar, TabId, TopBar } from './components/AppNav';
 import { TodayTab } from './components/TodayTab';
 import { getEffectiveGoogleClientId } from './config';
+import { getExerciseById } from './data/exercises';
 import { generateAdaptiveProgram } from './engine/programGenerator';
 import { applyProgressiveOverload, computeStreakDays } from './engine/progression';
+import { lazyView, whenIdle } from './lib/lazyView';
+import { useThemePreference } from './lib/theme';
+import { ActiveWorkoutSnapshot, clearActiveWorkout, loadActiveWorkout } from './services/activeWorkoutStore';
 import { extractHealthImportFromUrl, mergeHealthMetrics } from './services/appleHealth';
 import {
   hasValidDriveToken,
@@ -43,28 +33,43 @@ import {
   WorkoutSession,
   getTodayDateString,
 } from './types';
+import { AlertDialog } from './ui/Sheet';
+import { Toast, useToast } from './ui/Toast';
 
-type TabId = 'today' | 'programs' | 'stats' | 'settings';
+const OnboardingWizard = lazyView(() =>
+  import('./components/OnboardingWizard').then((m) => m.OnboardingWizard)
+);
+const ActiveWorkout = lazyView(() => import('./components/ActiveWorkout').then((m) => m.ActiveWorkout));
+const ProgramsTab = lazyView(() => import('./components/ProgramsTab').then((m) => m.ProgramsTab));
+const StatsTab = lazyView(() => import('./components/StatsTab').then((m) => m.StatsTab));
+const SettingsTab = lazyView(() => import('./components/SettingsTab').then((m) => m.SettingsTab));
+
+interface WorkoutLaunch {
+  programId: string;
+  session: WorkoutSession;
+  resume?: ActiveWorkoutSnapshot;
+}
 
 export const App: React.FC = () => {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => loadSyncMeta());
   const [activeTab, setActiveTab] = useState<TabId>('today');
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !loadAppData().onboardingCompleted);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !data.onboardingCompleted);
   const [openBenchmarkFromToday, setOpenBenchmarkFromToday] = useState(false);
+  const [theme, setTheme] = useThemePreference();
 
-  const [activeWorkoutCtx, setActiveWorkoutCtx] = useState<{
-    programId: string;
-    session: WorkoutSession;
-  } | null>(null);
+  const [workout, setWorkout] = useState<WorkoutLaunch | null>(null);
+  const [pausedWorkout, setPausedWorkout] = useState<ActiveWorkoutSnapshot | null>(() => loadActiveWorkout());
+  const [launchToConfirm, setLaunchToConfirm] = useState<WorkoutLaunch | null>(null);
 
   const [conflict, setConflict] = useState<DriveConflict | null>(null);
   const [driveConnectedNoBackup, setDriveConnectedNoBackup] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const { message: toast, notify } = useToast();
 
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 3500);
+  const selectTab = useCallback((tab: TabId) => {
+    setOpenBenchmarkFromToday(false);
+    setActiveTab(tab);
+    window.scrollTo(0, 0);
   }, []);
 
   const persistData = useCallback((next: AppData, touchModified = true) => {
@@ -86,23 +91,14 @@ export const App: React.FC = () => {
 
   // Online / Offline listeners
   useEffect(() => {
-    const onOnline = () => {
+    const setStatus = (syncStatus: SyncMeta['syncStatus']) =>
       setSyncMeta((prev) => {
-        const next: SyncMeta = {
-          ...prev,
-          syncStatus: prev.lastSyncedAt ? 'pending' : 'pending',
-        };
+        const next: SyncMeta = { ...prev, syncStatus };
         saveSyncMeta(next);
         return next;
       });
-    };
-    const onOffline = () => {
-      setSyncMeta((prev) => {
-        const next: SyncMeta = { ...prev, syncStatus: 'offline' };
-        saveSyncMeta(next);
-        return next;
-      });
-    };
+    const onOnline = () => setStatus('pending');
+    const onOffline = () => setStatus('offline');
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
@@ -136,6 +132,17 @@ export const App: React.FC = () => {
       }
     }
   }, [data, persistData]);
+
+  // Load the other views while idle, so switching tabs never waits for the network
+  useEffect(() => {
+    if (showOnboarding) return;
+    whenIdle(() => {
+      ProgramsTab.preload();
+      ActiveWorkout.preload();
+      StatsTab.preload();
+      SettingsTab.preload();
+    });
+  }, [showOnboarding]);
 
   const performDriveSync = useCallback(
     async (dataToSync: AppData, options?: { forceUpload?: boolean }) => {
@@ -177,14 +184,7 @@ export const App: React.FC = () => {
           notify('Déjà à jour avec Google Drive.');
         }
 
-        const syncedMeta: SyncMeta = {
-          syncStatus: 'synced',
-          lastSyncedAt: new Date().toISOString(),
-          driveFileId: result.driveFileId ?? syncMeta.driveFileId,
-          lastError: null,
-        };
-        setSyncMeta(syncedMeta);
-        saveSyncMeta(syncedMeta);
+        markSynced(result.driveFileId ?? syncMeta.driveFileId);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Erreur de synchro Google Drive.';
         const errMeta: SyncMeta = {
@@ -199,6 +199,17 @@ export const App: React.FC = () => {
     },
     [notify, syncMeta]
   );
+
+  function markSynced(driveFileId: string | null) {
+    const syncedMeta: SyncMeta = {
+      syncStatus: 'synced',
+      lastSyncedAt: new Date().toISOString(),
+      driveFileId,
+      lastError: null,
+    };
+    setSyncMeta(syncedMeta);
+    saveSyncMeta(syncedMeta);
+  }
 
   const handleSaveGoogleClientId = useCallback(
     (clientId: string) => {
@@ -235,14 +246,7 @@ export const App: React.FC = () => {
 
       const saved = saveAppData(merged, false);
       setData(saved);
-      const syncedMeta: SyncMeta = {
-        syncStatus: 'synced',
-        lastSyncedAt: new Date().toISOString(),
-        driveFileId,
-        lastError: null,
-      };
-      setSyncMeta(syncedMeta);
-      saveSyncMeta(syncedMeta);
+      markSynced(driveFileId);
       setDriveConnectedNoBackup(false);
       setConflict(null);
       setShowOnboarding(false);
@@ -282,10 +286,9 @@ export const App: React.FC = () => {
     program: WorkoutProgram;
     photoBaselineDate: string | null;
   }) => {
-    const nextBenchmarks =
-      data.onboardingCompleted
-        ? [...data.benchmarksHistory, res.benchmark]
-        : [res.benchmark];
+    const nextBenchmarks = data.onboardingCompleted
+      ? [...data.benchmarksHistory, res.benchmark]
+      : [res.benchmark];
 
     const today = getTodayDateString();
     const nextWeightHist = data.bodyTracking.weightHistory.some((w) => w.date === today)
@@ -313,7 +316,7 @@ export const App: React.FC = () => {
     const saved = persistData(next, true);
     setDriveConnectedNoBackup(false);
     setShowOnboarding(false);
-    setActiveTab('today');
+    selectTab('today');
 
     if (shouldAutoSyncDrive && getEffectiveGoogleClientId(saved.settings.googleClientId)) {
       await performDriveSync(saved, { forceUpload: true });
@@ -322,10 +325,28 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleFinishWorkout = async (
-    completed: CompletedWorkout,
-    shouldSyncDrive: boolean
-  ) => {
+  const openWorkout = (launch: WorkoutLaunch) => {
+    setLaunchToConfirm(null);
+    setPausedWorkout(null);
+    if (!launch.resume) clearActiveWorkout();
+    setWorkout(launch);
+  };
+
+  const requestWorkout = (programId: string, session: WorkoutSession) => {
+    if (!session.exercises.some((pe) => getExerciseById(pe.exerciseId))) {
+      notify('Cette séance est vide : ajoute des exercices dans l’Éditeur.');
+      return;
+    }
+    if (pausedWorkout) setLaunchToConfirm({ programId, session });
+    else openWorkout({ programId, session });
+  };
+
+  const discardPausedWorkout = () => {
+    clearActiveWorkout();
+    setPausedWorkout(null);
+  };
+
+  const handleFinishWorkout = async (completed: CompletedWorkout, shouldSyncDrive: boolean) => {
     const overload = applyProgressiveOverload(data.programs, data.personalRecords, completed);
     const enrichedWorkout: CompletedWorkout = {
       ...completed,
@@ -346,8 +367,9 @@ export const App: React.FC = () => {
     };
 
     const saved = persistData(next, true);
-    setActiveWorkoutCtx(null);
-    setActiveTab('today');
+    clearActiveWorkout();
+    setWorkout(null);
+    selectTab('today');
 
     if (shouldSyncDrive) {
       await performDriveSync(saved);
@@ -356,387 +378,351 @@ export const App: React.FC = () => {
     }
   };
 
-  // Onboarding screen
   if (showOnboarding) {
     const latestBm = data.benchmarksHistory[data.benchmarksHistory.length - 1];
     return (
-      <OnboardingWizard
-        initialProfile={data.profile}
-        initialBenchmark={latestBm}
-        initialPhotoDate={data.bodyTracking.photoBaselineDate}
-        isFirstVisit={!data.onboardingCompleted}
-        googleClientId={getEffectiveGoogleClientId(data.settings.googleClientId)}
-        driveConnectedNoBackup={driveConnectedNoBackup}
-        onSaveGoogleClientId={handleSaveGoogleClientId}
-        onRestoredFromDrive={handleRestoredFromDrive}
-        onDriveConnectedNoBackup={(usedClientId) => {
-          handleSaveGoogleClientId(usedClientId);
-          setDriveConnectedNoBackup(true);
-        }}
-        onImportedJson={handleImportedJsonFromOnboarding}
-        onComplete={handleOnboardingComplete}
-        onCancel={data.onboardingCompleted ? () => setShowOnboarding(false) : undefined}
-      />
+      <Suspense fallback={null}>
+        <OnboardingWizard
+          initialProfile={data.profile}
+          initialBenchmark={latestBm}
+          initialPhotoDate={data.bodyTracking.photoBaselineDate}
+          isFirstVisit={!data.onboardingCompleted}
+          googleClientId={getEffectiveGoogleClientId(data.settings.googleClientId)}
+          driveConnectedNoBackup={driveConnectedNoBackup}
+          onSaveGoogleClientId={handleSaveGoogleClientId}
+          onRestoredFromDrive={handleRestoredFromDrive}
+          onDriveConnectedNoBackup={(usedClientId) => {
+            handleSaveGoogleClientId(usedClientId);
+            setDriveConnectedNoBackup(true);
+          }}
+          onImportedJson={handleImportedJsonFromOnboarding}
+          onComplete={handleOnboardingComplete}
+          onCancel={data.onboardingCompleted ? () => setShowOnboarding(false) : undefined}
+        />
+      </Suspense>
     );
   }
 
+  const nav = { active: activeTab, onSelect: selectTab, syncStatus: syncMeta.syncStatus };
+
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0f111a] text-slate-100">
-      {/* Top compact status bar */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/70 bg-[#0f111a]/92 px-4 pb-2.5 safe-top backdrop-blur-md">
-        <div className="mx-auto flex max-w-lg items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600 text-xs font-black text-slate-950">
-              P
-            </span>
-            <span className="text-base font-extrabold tracking-tight text-white">PulseFit</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className="flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#161925] px-2.5 py-1 text-[11px] font-semibold"
-          >
-            {syncMeta.syncStatus === 'offline' ? (
-              <>
-                <CloudOff className="h-3.5 w-3.5 text-slate-400" />
-                <span className="text-slate-300">Hors-ligne</span>
-              </>
-            ) : syncMeta.syncStatus === 'synced' ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="text-emerald-300">Synchronisé</span>
-              </>
-            ) : (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-amber-400" />
-                <span className="text-amber-300">En attente</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
+    <>
+      {/* inert keeps keyboard and screen readers out of the app behind a running workout */}
+      <div className="min-h-dvh lg:flex" {...(workout ? { inert: '' } : {})}>
+        <SideNav {...nav} />
+        <div className="min-w-0 flex-1">
+          <TopBar {...nav} />
+          <main className="mx-auto w-full max-w-lg px-4 pb-[calc(env(safe-area-inset-bottom)+92px)] pt-5 md:max-w-3xl md:px-6 lg:max-w-5xl lg:px-8 lg:pb-12 lg:pt-9">
+            <Suspense fallback={<div className="min-h-[60vh]" />}>
+              <div key={activeTab} className="anim-view">
+                {activeTab === 'today' && (
+                  <TodayTab
+                    data={data}
+                    pausedWorkout={pausedWorkout}
+                    onResumeWorkout={() =>
+                      pausedWorkout &&
+                      openWorkout({
+                        programId: pausedWorkout.programId,
+                        session: pausedWorkout.session,
+                        resume: pausedWorkout,
+                      })
+                    }
+                    onDiscardWorkout={discardPausedWorkout}
+                    onStartSession={requestWorkout}
+                    onIncrementDailyChallenge={(delta) => {
+                      const today = getTodayDateString();
+                      const baseCount =
+                        data.dailyGoals.lastChallengeDate === today ? data.dailyGoals.todayCount : 0;
+                      persistData(
+                        {
+                          ...data,
+                          dailyGoals: {
+                            ...data.dailyGoals,
+                            todayCount: baseCount + delta,
+                            lastChallengeDate: today,
+                          },
+                        },
+                        true
+                      );
+                    }}
+                    onOpenStatsTab={(openBm) => {
+                      selectTab('stats');
+                      setOpenBenchmarkFromToday(Boolean(openBm));
+                    }}
+                    onOpenProgramsTab={() => selectTab('programs')}
+                  />
+                )}
 
-      {/* Main content area */}
-      <main
-        className="mx-auto w-full max-w-lg flex-1 px-4 pt-4"
-        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 88px)' }}
-      >
-        {activeTab === 'today' && (
-          <TodayTab
-            data={data}
-            onStartSession={(programId, session) => setActiveWorkoutCtx({ programId, session })}
-            onIncrementDailyChallenge={(delta) => {
-              const today = getTodayDateString();
-              const baseCount =
-                data.dailyGoals.lastChallengeDate === today ? data.dailyGoals.todayCount : 0;
-              persistData(
-                {
-                  ...data,
-                  dailyGoals: {
-                    ...data.dailyGoals,
-                    todayCount: baseCount + delta,
-                    lastChallengeDate: today,
-                  },
-                },
-                true
-              );
-            }}
-            onOpenStatsTab={(openBm) => {
-              setOpenBenchmarkFromToday(Boolean(openBm));
-              setActiveTab('stats');
-            }}
-            onOpenProgramsTab={() => setActiveTab('programs')}
-          />
-        )}
-
-        {activeTab === 'programs' && (
-          <ProgramsTab
-            data={data}
-            onStartSession={(programId, session) => setActiveWorkoutCtx({ programId, session })}
-            onRegenerateProgram={() => {
-              const bm = data.benchmarksHistory[data.benchmarksHistory.length - 1];
-              const nextProg = generateAdaptiveProgram(data.profile, bm);
-              persistData({ ...data, programs: [nextProg] }, true);
-              notify('Programme adaptatif régénéré !');
-            }}
-            onUpdateSession={(programId, updatedSession) => {
-              persistData(
-                {
-                  ...data,
-                  programs: data.programs.map((p) =>
-                    p.id === programId
-                      ? {
-                          ...p,
-                          sessions: p.sessions.map((s) =>
-                            s.id === updatedSession.id ? updatedSession : s
+                {activeTab === 'programs' && (
+                  <ProgramsTab
+                    data={data}
+                    onStartSession={requestWorkout}
+                    onRegenerateProgram={() => {
+                      const bm = data.benchmarksHistory[data.benchmarksHistory.length - 1];
+                      const nextProg = generateAdaptiveProgram(data.profile, bm);
+                      persistData({ ...data, programs: [nextProg] }, true);
+                      notify('Programme adaptatif régénéré !');
+                    }}
+                    onUpdateSession={(programId, updatedSession) => {
+                      persistData(
+                        {
+                          ...data,
+                          programs: data.programs.map((p) =>
+                            p.id === programId
+                              ? {
+                                  ...p,
+                                  sessions: p.sessions.map((s) =>
+                                    s.id === updatedSession.id ? updatedSession : s
+                                  ),
+                                }
+                              : p
                           ),
-                        }
-                      : p
-                  ),
-                },
-                true
-              );
-            }}
-          />
-        )}
+                        },
+                        true
+                      );
+                    }}
+                  />
+                )}
 
-        {activeTab === 'stats' && (
-          <StatsTab
-            data={data}
-            initialOpenBenchmark={openBenchmarkFromToday}
-            onAddWeight={(weightKg) => {
-              const today = getTodayDateString();
-              const hist = data.bodyTracking.weightHistory.filter((w) => w.date !== today);
-              persistData(
-                {
-                  ...data,
-                  profile: { ...data.profile, weightKg },
-                  bodyTracking: {
-                    ...data.bodyTracking,
-                    weightHistory: [...hist, { date: today, weightKg }].sort((a, b) =>
-                      a.date.localeCompare(b.date)
-                    ),
-                  },
-                },
-                true
-              );
-              notify(`Poids mis à jour : ${weightKg} kg`);
-            }}
-            onAddBenchmark={(entry) => {
-              const next = {
-                ...data,
-                benchmarksHistory: [...data.benchmarksHistory, entry],
-              };
-              persistData(next, true);
-              setOpenBenchmarkFromToday(false);
-              notify('Nouveau bilan des max enregistré !');
-            }}
-            onCompletePhotoMilestone={(id) => {
-              persistData(
-                {
-                  ...data,
-                  bodyTracking: {
-                    ...data.bodyTracking,
-                    photoMilestonesCompleted: [
-                      ...data.bodyTracking.photoMilestonesCompleted,
-                      id,
-                    ],
-                  },
-                },
-                true
-              );
-              notify('Jalon photo marqué comme fait !');
-            }}
-            onSetPhotoBaselineToday={() => {
-              persistData(
-                {
-                  ...data,
-                  bodyTracking: {
-                    ...data.bodyTracking,
-                    photoBaselineDate: getTodayDateString(),
-                  },
-                },
-                true
-              );
-              notify('Date de référence Photo Jour 1 enregistrée.');
-            }}
-            onImportHealthMetrics={(entries: HealthMetricEntry[]) => {
-              persistData(
-                {
-                  ...data,
-                  healthMetrics: mergeHealthMetrics(data.healthMetrics, entries),
-                },
-                true
-              );
-              notify(`${entries.length} entrée(s) Santé importée(s) !`);
-            }}
-          />
-        )}
+                {activeTab === 'stats' && (
+                  <StatsTab
+                    data={data}
+                    initialOpenBenchmark={openBenchmarkFromToday}
+                    onAddWeight={(weightKg) => {
+                      const today = getTodayDateString();
+                      const hist = data.bodyTracking.weightHistory.filter((w) => w.date !== today);
+                      persistData(
+                        {
+                          ...data,
+                          profile: { ...data.profile, weightKg },
+                          bodyTracking: {
+                            ...data.bodyTracking,
+                            weightHistory: [...hist, { date: today, weightKg }].sort((a, b) =>
+                              a.date.localeCompare(b.date)
+                            ),
+                          },
+                        },
+                        true
+                      );
+                      notify(`Poids mis à jour : ${weightKg} kg`);
+                    }}
+                    onAddBenchmark={(entry) => {
+                      const next = {
+                        ...data,
+                        benchmarksHistory: [...data.benchmarksHistory, entry],
+                      };
+                      persistData(next, true);
+                      setOpenBenchmarkFromToday(false);
+                      notify('Nouveau bilan des max enregistré !');
+                    }}
+                    onCompletePhotoMilestone={(id) => {
+                      persistData(
+                        {
+                          ...data,
+                          bodyTracking: {
+                            ...data.bodyTracking,
+                            photoMilestonesCompleted: [
+                              ...data.bodyTracking.photoMilestonesCompleted,
+                              id,
+                            ],
+                          },
+                        },
+                        true
+                      );
+                      notify('Jalon photo marqué comme fait !');
+                    }}
+                    onSetPhotoBaselineToday={() => {
+                      persistData(
+                        {
+                          ...data,
+                          bodyTracking: {
+                            ...data.bodyTracking,
+                            photoBaselineDate: getTodayDateString(),
+                          },
+                        },
+                        true
+                      );
+                      notify('Date de référence Photo Jour 1 enregistrée.');
+                    }}
+                    onImportHealthMetrics={(entries: HealthMetricEntry[]) => {
+                      persistData(
+                        {
+                          ...data,
+                          healthMetrics: mergeHealthMetrics(data.healthMetrics, entries),
+                        },
+                        true
+                      );
+                      notify(`${entries.length} entrée(s) Santé importée(s) !`);
+                    }}
+                  />
+                )}
 
-        {activeTab === 'settings' && (
-          <SettingsTab
+                {activeTab === 'settings' && (
+                  <SettingsTab
+                    data={data}
+                    syncMeta={syncMeta}
+                    theme={theme}
+                    onChangeTheme={setTheme}
+                    notify={notify}
+                    onUpdateSettings={(patch) =>
+                      persistData({ ...data, settings: { ...data.settings, ...patch } }, true)
+                    }
+                    onToggleSilentMode={() => {
+                      const nextProfile = { ...data.profile, silentMode: !data.profile.silentMode };
+                      const bm = data.benchmarksHistory[data.benchmarksHistory.length - 1];
+                      const nextProg = generateAdaptiveProgram(nextProfile, bm);
+                      persistData({ ...data, profile: nextProfile, programs: [nextProg] }, true);
+                      notify(
+                        nextProfile.silentMode
+                          ? 'Mode silencieux activé · programme adapté.'
+                          : 'Mode silencieux désactivé.'
+                      );
+                    }}
+                    onSyncNow={(clientId) =>
+                      performDriveSync({ ...data, settings: { ...data.settings, googleClientId: clientId } })
+                    }
+                    onImportData={(newData) => {
+                      persistData(newData, true);
+                      setShowOnboarding(!newData.onboardingCompleted);
+                    }}
+                    onRelaunchOnboarding={() => {
+                      window.scrollTo(0, 0);
+                      setShowOnboarding(true);
+                    }}
+                    onResetAll={() => {
+                      const fresh = createDefaultAppData();
+                      saveAppData(fresh, true);
+                      discardPausedWorkout();
+                      setData(fresh);
+                      setShowOnboarding(true);
+                      notify('Données locales réinitialisées.');
+                    }}
+                  />
+                )}
+              </div>
+            </Suspense>
+          </main>
+          <TabBar {...nav} />
+        </div>
+      </div>
+
+      {workout && (
+        <Suspense fallback={<div className="fixed inset-0 z-40 bg-bg" />}>
+          <ActiveWorkout
             data={data}
-            syncMeta={syncMeta}
-            onUpdateSettings={(patch) =>
-              persistData({ ...data, settings: { ...data.settings, ...patch } }, true)
+            programId={workout.programId}
+            session={workout.session}
+            resume={workout.resume}
+            onFinishWorkout={handleFinishWorkout}
+            onPause={() => {
+              setWorkout(null);
+              setPausedWorkout(loadActiveWorkout());
+            }}
+            onAbandon={() => {
+              discardPausedWorkout();
+              setWorkout(null);
+            }}
+            onToggleSound={() =>
+              persistData(
+                {
+                  ...data,
+                  settings: { ...data.settings, soundEnabled: !data.settings.soundEnabled },
+                },
+                true
+              )
             }
-            onToggleSilentMode={() => {
-              const nextProfile = { ...data.profile, silentMode: !data.profile.silentMode };
-              const bm = data.benchmarksHistory[data.benchmarksHistory.length - 1];
-              const nextProg = generateAdaptiveProgram(nextProfile, bm);
-              persistData({ ...data, profile: nextProfile, programs: [nextProg] }, true);
-              notify(
-                nextProfile.silentMode
-                  ? 'Mode silencieux activé · programme adapté.'
-                  : 'Mode silencieux désactivé.'
-              );
-            }}
-            onSyncNow={() => performDriveSync(data)}
-            onImportData={(newData) => {
-              persistData(newData, true);
-              setShowOnboarding(!newData.onboardingCompleted);
-            }}
-            onRelaunchOnboarding={() => setShowOnboarding(true)}
-            onResetAll={() => {
-              const fresh = createDefaultAppData();
-              saveAppData(fresh, true);
-              setData(fresh);
-              setShowOnboarding(true);
-              notify('Données locales réinitialisées.');
-            }}
           />
-        )}
-      </main>
+        </Suspense>
+      )}
 
-      {/* Fixed iOS Bottom Tab Bar */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/90 bg-[#0f111a]/95 backdrop-blur-xl"
-        style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)' }}
+      <AlertDialog
+        open={launchToConfirm !== null}
+        title="Une séance est en pause"
+        message={`« ${pausedWorkout?.session.title ?? 'Ta séance'} » n’est pas terminée. En lancer une nouvelle effacera sa progression.`}
+        onDismiss={() => setLaunchToConfirm(null)}
+        actions={[
+          {
+            label: 'Reprendre la séance en pause',
+            variant: 'primary',
+            onSelect: () =>
+              pausedWorkout &&
+              openWorkout({
+                programId: pausedWorkout.programId,
+                session: pausedWorkout.session,
+                resume: pausedWorkout,
+              }),
+          },
+          {
+            label: 'Lancer la nouvelle séance',
+            variant: 'danger',
+            onSelect: () => launchToConfirm && openWorkout(launchToConfirm),
+          },
+          { label: 'Annuler', onSelect: () => setLaunchToConfirm(null) },
+        ]}
+      />
+
+      {/* No dismiss: one of the two versions has to be chosen */}
+      <AlertDialog
+        open={conflict !== null}
+        title="Conflit de synchronisation"
+        message="Les données locales et Google Drive ont divergé. Choisis quelle version conserver :"
+        onDismiss={() => undefined}
+        actions={[
+          {
+            label: 'Garder Local',
+            variant: 'primary',
+            onSelect: async () => {
+              if (!conflict) return;
+              try {
+                await pushResolvedConflictToDrive(
+                  conflict.localData,
+                  conflict.driveFileId,
+                  getEffectiveGoogleClientId(data.settings.googleClientId)
+                );
+                setConflict(null);
+                markSynced(conflict.driveFileId);
+                notify('Version locale envoyée sur Google Drive.');
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Erreur de synchro Google Drive.');
+              }
+            },
+          },
+          {
+            label: 'Garder Drive',
+            variant: 'neutral',
+            onSelect: () => {
+              if (!conflict) return;
+              const saved = saveAppData(conflict.remoteData, false);
+              setData(saved);
+              setConflict(null);
+              markSynced(conflict.driveFileId);
+              notify('Version Google Drive restaurée.');
+            },
+          },
+        ]}
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4 px-2 pt-2">
-          {(
-            [
-              { id: 'today', label: "Aujourd'hui", icon: Flame },
-              { id: 'programs', label: 'Programmes', icon: CalendarDays },
-              { id: 'stats', label: 'Stats', icon: BarChart3 },
-              { id: 'settings', label: 'Réglages', icon: Settings },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setOpenBenchmarkFromToday(false);
-                  setActiveTab(tab.id);
-                }}
-                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl transition ${
-                  active ? 'text-cyan-400' : 'text-slate-500'
-                }`}
-              >
-                <Icon className={`h-5 w-5 ${active ? 'scale-105' : ''}`} />
-                <span className="text-[11px] font-semibold">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Active Workout Fullscreen Overlay */}
-      {activeWorkoutCtx && (
-        <ActiveWorkout
-          data={data}
-          programId={activeWorkoutCtx.programId}
-          session={activeWorkoutCtx.session}
-          onFinishWorkout={handleFinishWorkout}
-          onCancel={() => setActiveWorkoutCtx(null)}
-          onToggleSound={() =>
-            persistData(
-              {
-                ...data,
-                settings: { ...data.settings, soundEnabled: !data.settings.soundEnabled },
-              },
-              true
-            )
-          }
-        />
-      )}
-
-      {/* Drive Conflict Resolution Modal */}
-      {conflict &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[9999] m-0 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-amber-500/40 bg-[#161925] p-5 text-white shadow-2xl opacity-100">
-              <div className="flex items-center gap-2.5 text-amber-300">
-                <AlertTriangle className="h-6 w-6 shrink-0" />
-                <h2 className="text-lg font-bold">Conflit de synchronisation</h2>
+        {conflict && (
+          <dl className="mt-4 space-y-2 text-sub">
+            {(
+              [
+                ['Appareil local', conflict.localData],
+                ['Google Drive', conflict.remoteData],
+              ] as const
+            ).map(([label, version]) => (
+              <div key={label} className="rounded-ctl bg-raised px-3.5 py-2.5">
+                <dt className="font-semibold text-ink">{label}</dt>
+                <dd className="tnum text-ink-2">
+                  {version.workoutHistory.length} séances ·{' '}
+                  {new Date(version.lastModified).toLocaleString('fr-FR')}
+                </dd>
               </div>
-              <p className="text-sm text-slate-300">
-                Les données locales et Google Drive ont divergé. Choisis quelle version conserver :
-              </p>
-              <div className="space-y-2 text-xs">
-                <div className="rounded-xl bg-[#0f111a] p-3">
-                  <p className="font-bold text-cyan-300">Appareil local</p>
-                  <p className="text-slate-400">
-                    {conflict.localData.workoutHistory.length} séances ·{' '}
-                    {new Date(conflict.localData.lastModified).toLocaleString('fr-FR')}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[#0f111a] p-3">
-                  <p className="font-bold text-emerald-300">Google Drive</p>
-                  <p className="text-slate-400">
-                    {conflict.remoteData.workoutHistory.length} séances ·{' '}
-                    {new Date(conflict.remoteData.lastModified).toLocaleString('fr-FR')}
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await pushResolvedConflictToDrive(
-                      conflict.localData,
-                      conflict.driveFileId,
-                      getEffectiveGoogleClientId(data.settings.googleClientId)
-                    );
-                    setConflict(null);
-                    const syncedMeta: SyncMeta = {
-                      syncStatus: 'synced',
-                      lastSyncedAt: new Date().toISOString(),
-                      driveFileId: conflict.driveFileId,
-                      lastError: null,
-                    };
-                    setSyncMeta(syncedMeta);
-                    saveSyncMeta(syncedMeta);
-                    notify('Version locale envoyée sur Google Drive.');
-                  }}
-                  className="min-h-[48px] rounded-xl bg-cyan-500 text-xs font-extrabold text-slate-950"
-                >
-                  Garder Local
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const saved = saveAppData(conflict.remoteData, false);
-                    setData(saved);
-                    setConflict(null);
-                    const syncedMeta: SyncMeta = {
-                      syncStatus: 'synced',
-                      lastSyncedAt: new Date().toISOString(),
-                      driveFileId: conflict.driveFileId,
-                      lastError: null,
-                    };
-                    setSyncMeta(syncedMeta);
-                    saveSyncMeta(syncedMeta);
-                    notify('Version Google Drive restaurée.');
-                  }}
-                  className="min-h-[48px] rounded-xl bg-emerald-500 text-xs font-extrabold text-slate-950"
-                >
-                  Garder Drive
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
+            ))}
+          </dl>
         )}
+      </AlertDialog>
 
-      {/* Toast */}
-      {toast && (
-        <div
-          className="fixed inset-x-4 z-50 mx-auto max-w-sm rounded-2xl border border-cyan-500/40 bg-slate-900/95 px-4 py-3 text-center text-sm font-semibold text-white shadow-2xl"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 84px)' }}
-        >
-          {toast}
-        </div>
-      )}
-    </div>
+      <Toast message={toast} offset={84} />
+    </>
   );
 };
 

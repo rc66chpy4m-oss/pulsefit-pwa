@@ -7,29 +7,49 @@ import {
   RotateCcw,
   Shield,
   Sliders,
+  Sun,
   Trash2,
   Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
+import { ThemePreference } from '../lib/theme';
 import { exportDataAsJsonFile, parseImportedJson } from '../services/storage';
-import { AppData, SyncMeta } from '../types';
+import { AppData, SyncMeta, SyncStatus } from '../types';
+import { Button } from '../ui/Button';
+import { NumberField, Segmented, SwitchRow } from '../ui/Controls';
+import { Badge, Card, Notice, PageHeader } from '../ui/Layout';
+import { AlertDialog } from '../ui/Sheet';
 
 interface SettingsTabProps {
   data: AppData;
   syncMeta: SyncMeta;
+  theme: ThemePreference;
+  onChangeTheme: (theme: ThemePreference) => void;
+  notify: (message: string) => void;
   onUpdateSettings: (patch: Partial<AppData['settings']>) => void;
   onToggleSilentMode: () => void;
-  onSyncNow: () => Promise<void>;
+  onSyncNow: (clientId: string) => Promise<void>;
   onImportData: (newData: AppData) => void;
   onRelaunchOnboarding: () => void;
   onResetAll: () => void;
 }
 
+const SYNC_BADGES: Record<SyncStatus, { label: string; tone: 'ok' | 'neutral' | 'danger' | 'warn' }> = {
+  synced: { label: 'Synchronisé', tone: 'ok' },
+  syncing: { label: 'Synchro…', tone: 'neutral' },
+  offline: { label: 'Hors-ligne', tone: 'neutral' },
+  error: { label: 'Erreur', tone: 'danger' },
+  pending: { label: 'En attente', tone: 'warn' },
+};
+
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   data,
   syncMeta,
+  theme,
+  onChangeTheme,
+  notify,
   onUpdateSettings,
   onToggleSilentMode,
   onSyncNow,
@@ -38,290 +58,237 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onResetAll,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [clientIdDraft, setClientIdDraft] = useState(() =>
-    getEffectiveGoogleClientId(data.settings.googleClientId)
-  );
+  const savedClientId = getEffectiveGoogleClientId(data.settings.googleClientId);
+  const [clientIdDraft, setClientIdDraft] = useState(savedClientId);
   const [shortcutDraft, setShortcutDraft] = useState(data.settings.appleShortcutName);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
-  useEffect(() => {
-    setClientIdDraft(getEffectiveGoogleClientId(data.settings.googleClientId));
-  }, [data.settings.googleClientId]);
+  useEffect(() => setClientIdDraft(savedClientId), [savedClientId]);
 
-  const showMsg = (msg: string) => {
-    setFeedback(msg);
-    window.setTimeout(() => setFeedback(null), 4000);
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const { data: parsed, error } = parseImportedJson(text);
+    const { data: parsed, error } = parseImportedJson(await file.text());
+    input.value = '';
     if (error || !parsed) {
-      showMsg(error ?? 'Erreur d’import JSON.');
+      notify(error ?? 'Erreur d’import JSON.');
       return;
     }
     onImportData(parsed);
-    showMsg('Sauvegarde JSON importée avec succès !');
-    e.target.value = '';
+    notify('Sauvegarde JSON importée avec succès !');
+  };
+
+  const handleSync = async () => {
+    const clientId = clientIdDraft.trim();
+    setSyncing(true);
+    try {
+      if (clientId !== data.settings.googleClientId) onUpdateSettings({ googleClientId: clientId });
+      await onSyncNow(clientId);
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const importSampleUrl = `${window.location.origin}${window.location.pathname}?healthImport=${encodeURIComponent(
     JSON.stringify({ date: '2026-12-31', steps: 8500, restingHeartRate: 60, activeCalories: 390 })
   )}`;
+  const syncBadge = SYNC_BADGES[syncMeta.syncStatus];
 
   return (
-    <div className="space-y-4 pb-6 animate-fade-up">
-      <h1 className="text-2xl font-bold text-white">Réglages</h1>
+    <div className="space-y-5">
+      <PageHeader title="Réglages" />
 
-      {feedback && (
-        <div className="rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-3 text-sm font-medium text-cyan-200">
-          {feedback}
-        </div>
-      )}
-
-      {/* Google Drive Sync */}
-      <div className="space-y-3 rounded-3xl border border-slate-700/70 bg-[#161925] p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-base font-bold text-white">
-            <Cloud className="h-5 w-5 text-cyan-400" />
-            Synchro Google Drive
-          </h2>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-              syncMeta.syncStatus === 'synced'
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : syncMeta.syncStatus === 'offline'
-                ? 'bg-slate-700 text-slate-300'
-                : syncMeta.syncStatus === 'error'
-                ? 'bg-rose-500/20 text-rose-300'
-                : 'bg-amber-500/20 text-amber-300'
-            }`}
-          >
-            {syncMeta.syncStatus === 'synced'
-              ? 'Synchronisé'
-              : syncMeta.syncStatus === 'syncing'
-              ? 'Synchro…'
-              : syncMeta.syncStatus === 'offline'
-              ? 'Hors-ligne'
-              : syncMeta.syncStatus === 'error'
-              ? 'Erreur'
-              : 'En attente'}
-          </span>
-        </div>
-
-        <p className="text-xs leading-relaxed text-slate-400">
-          Tes données sont sauvegardées dans <code className="text-cyan-300">sport_pwa_data.json</code> sur ton propre Google Drive (scope minimal <code className="text-slate-300">drive.file</code>). Aucun serveur tiers.
-        </p>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300">
-            GOOGLE_CLIENT_ID (OAuth 2.0 Web public)
-          </label>
-          <input
-            type="text"
-            value={clientIdDraft}
-            onChange={(e) => setClientIdDraft(e.target.value)}
-            placeholder="xxxx.apps.googleusercontent.com"
-            className="min-h-[46px] w-full rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateSettings({ googleClientId: clientIdDraft.trim() });
-              showMsg('Google Client ID sauvegardé localement.');
-            }}
-            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-[#1e2233] text-xs font-bold text-slate-200"
-          >
-            Enregistrer le Client ID
-          </button>
-        </div>
-
-        <button
-          type="button"
-          disabled={syncing}
-          onClick={async () => {
-            setSyncing(true);
-            try {
-              if (clientIdDraft.trim() !== data.settings.googleClientId) {
-                onUpdateSettings({ googleClientId: clientIdDraft.trim() });
-              }
-              await onSyncNow();
-            } finally {
-              setSyncing(false);
-            }
-          }}
-          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-sm font-extrabold text-slate-950 active:scale-[0.98] disabled:opacity-60"
-        >
-          <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-          Connecter & Synchroniser maintenant
-        </button>
-
-        {syncMeta.lastSyncedAt && (
-          <p className="text-[11px] text-slate-500">
-            Dernière synchro : {new Date(syncMeta.lastSyncedAt).toLocaleString('fr-FR')}
-          </p>
-        )}
-        {syncMeta.lastError && (
-          <p className="text-xs text-rose-400">{syncMeta.lastError}</p>
-        )}
-      </div>
-
-      {/* Apple Health Shortcut Bridge */}
-      <div className="space-y-3 rounded-3xl border border-slate-700/70 bg-[#161925] p-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-white">
-          <HeartPulse className="h-5 w-5 text-rose-400" />
-          Pont Apple Santé (Raccourcis iOS)
-        </h2>
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300">Nom du raccourci iOS</label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={shortcutDraft}
-              onChange={(e) => setShortcutDraft(e.target.value)}
-              className="min-h-[44px] flex-1 rounded-xl border border-slate-700 bg-[#0f111a] px-3 text-sm text-white"
+      <div className="grid gap-5 md:grid-cols-2 md:items-start">
+        <div className="space-y-5">
+          <Card title="Apparence" icon={Sun}>
+            <Segmented<ThemePreference>
+              label="Apparence"
+              value={theme}
+              onChange={onChangeTheme}
+              options={[
+                { value: 'dark', label: 'Sombre' },
+                { value: 'light', label: 'Clair' },
+                { value: 'auto', label: 'Auto' },
+              ]}
             />
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateSettings({ appleShortcutName: shortcutDraft.trim() || 'LogSportSante' });
-                showMsg('Nom du raccourci Apple Santé mis à jour.');
-              }}
-              className="min-h-[44px] rounded-xl bg-rose-500/20 px-4 text-xs font-bold text-rose-200"
-            >
-              OK
-            </button>
-          </div>
+            <p className="mt-2.5 text-sub text-ink-2">« Auto » suit le réglage de ton appareil.</p>
+          </Card>
+
+          <Card title="Préférences rapides" icon={Sliders}>
+            <div className="divide-hairline -my-1.5">
+              <SwitchRow
+                icon={data.settings.soundEnabled ? Volume2 : VolumeX}
+                label="Bip de fin de repos"
+                checked={data.settings.soundEnabled}
+                onChange={() => onUpdateSettings({ soundEnabled: !data.settings.soundEnabled })}
+              />
+              <SwitchRow
+                icon={VolumeX}
+                label="Mode Silencieux (zéro saut)"
+                hint="Le programme est recalculé à chaque changement."
+                checked={data.profile.silentMode}
+                onChange={onToggleSilentMode}
+              />
+              <div className="flex min-h-[60px] items-center justify-between gap-3">
+                <span className="text-body font-medium text-ink">Repos par défaut (sec)</span>
+                <NumberField
+                  ariaLabel="Repos par défaut en secondes"
+                  min={15}
+                  max={240}
+                  step={5}
+                  value={data.settings.defaultRestSeconds}
+                  onCommit={(defaultRestSeconds) => onUpdateSettings({ defaultRestSeconds })}
+                  className="w-24"
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Profil" icon={RotateCcw}>
+            <p className="text-body text-ink-2">
+              Change ton objectif, ton matériel ou tes jours : le programme s’adapte à la fin.
+            </p>
+            <Button block className="mt-3" onClick={onRelaunchOnboarding}>
+              Modifier mon profil / Relancer le bilan
+            </Button>
+          </Card>
         </div>
-        <p className="text-[11px] leading-relaxed text-slate-400">
-          Astuce import auto depuis une montre connectée : ouvre PulseFit avec <code className="break-all text-slate-300">{importSampleUrl.slice(0, 56)}…</code>
-        </p>
-      </div>
 
-      {/* App Preferences */}
-      <div className="space-y-3 rounded-3xl border border-slate-700/70 bg-[#161925] p-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-white">
-          <Sliders className="h-5 w-5 text-cyan-400" />
-          Préférences rapides
-        </h2>
+        <div className="space-y-5">
+          <Card title="Synchro Google Drive" icon={Cloud} trailing={<Badge tone={syncBadge.tone}>{syncBadge.label}</Badge>}>
+            <p className="text-body text-ink-2">
+              Tes données sont sauvegardées dans <code className="text-sub text-ink">sport_pwa_data.json</code> sur ton
+              propre Google Drive (scope minimal <code className="text-sub text-ink">drive.file</code>). Aucun serveur
+              tiers.
+            </p>
 
-        <button
-          type="button"
-          onClick={() => onUpdateSettings({ soundEnabled: !data.settings.soundEnabled })}
-          className="flex min-h-[50px] w-full items-center justify-between rounded-2xl bg-[#0f111a] px-4 text-sm font-medium text-white"
-        >
-          <span className="flex items-center gap-2">
-            {data.settings.soundEnabled ? (
-              <Volume2 className="h-4 w-4 text-cyan-400" />
-            ) : (
-              <VolumeX className="h-4 w-4 text-slate-500" />
+            <label htmlFor="google-client-id" className="mb-1.5 mt-4 block text-sub font-medium text-ink-2">
+              GOOGLE_CLIENT_ID (OAuth 2.0 Web public)
+            </label>
+            <input
+              id="google-client-id"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={clientIdDraft}
+              onChange={(event) => setClientIdDraft(event.target.value)}
+              placeholder="xxxx.apps.googleusercontent.com"
+              className="field"
+            />
+
+            <div className="mt-3 flex flex-col gap-2">
+              <Button
+                variant="primary"
+                block
+                disabled={syncing}
+                onClick={handleSync}
+                icon={RefreshCw}
+                className={syncing ? '[&>svg]:motion-safe:animate-spin' : undefined}
+              >
+                Connecter & Synchroniser
+              </Button>
+              <Button
+                block
+                onClick={() => {
+                  onUpdateSettings({ googleClientId: clientIdDraft.trim() });
+                  notify('Google Client ID sauvegardé localement.');
+                }}
+              >
+                Enregistrer le Client ID
+              </Button>
+            </div>
+
+            {syncMeta.lastError && (
+              <Notice tone="danger" role="alert" className="mt-3">
+                {syncMeta.lastError}
+              </Notice>
             )}
-            Bip sonore de fin de repos (Web Audio)
-          </span>
-          <span className="text-xs font-bold text-cyan-300">
-            {data.settings.soundEnabled ? 'Activé' : 'Muet'}
-          </span>
-        </button>
+            {syncMeta.lastSyncedAt && (
+              <p className="tnum mt-3 text-sub text-ink-2">
+                Dernière synchro : {new Date(syncMeta.lastSyncedAt).toLocaleString('fr-FR')}
+              </p>
+            )}
+          </Card>
 
-        <button
-          type="button"
-          onClick={onToggleSilentMode}
-          className="flex min-h-[50px] w-full items-center justify-between rounded-2xl bg-[#0f111a] px-4 text-sm font-medium text-white"
-        >
-          <span>Mode Silencieux (zéro saut)</span>
-          <span
-            className={`text-xs font-bold ${
-              data.profile.silentMode ? 'text-emerald-300' : 'text-slate-400'
-            }`}
-          >
-            {data.profile.silentMode ? 'Activé' : 'Désactivé'}
-          </span>
-        </button>
+          <Card title="Sauvegarde manuelle JSON" icon={Shield}>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                icon={Download}
+                size="sm"
+                onClick={() => {
+                  exportDataAsJsonFile(data);
+                  notify('Fichier JSON exporté.');
+                }}
+              >
+                Exporter JSON
+              </Button>
+              <Button icon={Upload} size="sm" onClick={() => fileRef.current?.click()}>
+                Importer JSON
+              </Button>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json"
+              aria-label="Fichier de sauvegarde JSON"
+              className="hidden"
+              onChange={handleImportFile}
+            />
+          </Card>
 
-        <div className="flex items-center justify-between rounded-2xl bg-[#0f111a] px-4 py-2.5">
-          <span className="text-sm font-medium text-white">Repos par défaut (sec)</span>
-          <input
-            type="number"
-            min={15}
-            max={240}
-            step={5}
-            value={data.settings.defaultRestSeconds}
-            onChange={(e) =>
-              onUpdateSettings({
-                defaultRestSeconds: Math.max(15, Number(e.target.value) || 75),
-              })
-            }
-            className="min-h-[40px] w-20 rounded-xl border border-slate-700 bg-[#161925] text-center font-bold text-white"
-          />
+          <Card title="Pont Apple Santé (Raccourcis iOS)" icon={HeartPulse}>
+            <label htmlFor="shortcut-name" className="mb-1.5 block text-sub font-medium text-ink-2">
+              Nom du raccourci iOS
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="shortcut-name"
+                type="text"
+                autoComplete="off"
+                value={shortcutDraft}
+                onChange={(event) => setShortcutDraft(event.target.value)}
+                className="field min-w-0 flex-1"
+              />
+              <Button
+                onClick={() => {
+                  onUpdateSettings({ appleShortcutName: shortcutDraft.trim() || 'LogSportSante' });
+                  notify('Nom du raccourci Apple Santé mis à jour.');
+                }}
+              >
+                OK
+              </Button>
+            </div>
+            <p className="mt-3 text-sub text-ink-2">
+              Astuce import auto depuis une montre connectée : ouvre PulseFit avec{' '}
+              <code className="break-all text-ink">{importSampleUrl.slice(0, 56)}…</code>
+            </p>
+          </Card>
+
+          <Button variant="danger" block icon={Trash2} onClick={() => setConfirmReset(true)}>
+            Réinitialiser les données locales
+          </Button>
         </div>
       </div>
 
-      {/* Profile & Onboarding */}
-      <button
-        type="button"
-        onClick={onRelaunchOnboarding}
-        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 text-sm font-bold text-cyan-200 active:scale-[0.98]"
-      >
-        <RotateCcw className="h-4 w-4" />
-        Modifier mon profil / Relancer le bilan (7 étapes)
-      </button>
-
-      {/* Manual JSON Backup */}
-      <div className="space-y-2.5 rounded-3xl border border-slate-700/70 bg-[#161925] p-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-white">
-          <Shield className="h-5 w-5 text-emerald-400" />
-          Sauvegarde manuelle JSON
-        </h2>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              exportDataAsJsonFile(data);
-              showMsg('Fichier JSON exporté.');
-            }}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0f111a] text-xs font-bold text-slate-200"
-          >
-            <Download className="h-4 w-4 text-cyan-400" />
-            Exporter JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0f111a] text-xs font-bold text-slate-200"
-          >
-            <Upload className="h-4 w-4 text-emerald-400" />
-            Importer JSON
-          </button>
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json"
-          className="hidden"
-          onChange={handleImportFile}
-        />
-      </div>
-
-      {/* Reset */}
-      <button
-        type="button"
-        onClick={() => {
-          if (
-            window.confirm(
-              'Veux-tu vraiment réinitialiser toutes les données locales de PulseFit ?'
-            )
-          ) {
-            onResetAll();
-          }
-        }}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-xs font-bold text-rose-300"
-      >
-        <Trash2 className="h-4 w-4" />
-        Réinitialiser les données locales
-      </button>
+      <AlertDialog
+        open={confirmReset}
+        title="Réinitialiser PulseFit ?"
+        message="Veux-tu vraiment réinitialiser toutes les données locales de PulseFit ? Ton profil, ton programme et ton historique seront effacés de cet appareil."
+        onDismiss={() => setConfirmReset(false)}
+        actions={[
+          {
+            label: 'Tout effacer',
+            variant: 'danger',
+            onSelect: () => {
+              setConfirmReset(false);
+              onResetAll();
+            },
+          },
+          { label: 'Annuler', onSelect: () => setConfirmReset(false) },
+        ]}
+      />
     </div>
   );
 };

@@ -1,240 +1,232 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BatteryCharging,
   BookOpen,
   Check,
   CheckCheck,
+  ChevronLeft,
   ChevronRight,
   CloudUpload,
   Flame,
   HeartPulse,
-  Minus,
-  Pause,
-  Play,
-  Plus,
   RefreshCw,
-  RotateCcw,
-  SkipForward,
   ThumbsUp,
-  Timer,
-  Undo2,
+  Trophy,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { getEffectiveGoogleClientId } from '../config';
 import { getExerciseById } from '../data/exercises';
 import { applyProgressiveOverload } from '../engine/progression';
+import { cx } from '../lib/cx';
+import { lazyView, whenIdle } from '../lib/lazyView';
+import { ActiveWorkoutSnapshot, WorkingExercise, saveActiveWorkout } from '../services/activeWorkoutStore';
 import { sendWorkoutToAppleHealth } from '../services/appleHealth';
-import {
-  playCountdownTick,
-  playRestEndBeep,
-  playSetValidatedBeep,
-  playWorkoutCompleteFanfare,
-  triggerHaptic,
-  unlockAudio,
-} from '../services/audio';
+import { playSetValidatedBeep, playWorkoutCompleteFanfare, triggerHaptic, unlockAudio } from '../services/audio';
 import { disableWakeLock, enableWakeLock } from '../services/wakeLock';
 import {
   AppData,
   CompletedExerciseLog,
   CompletedWorkout,
   EnergyCheckIn,
-  PlannedExercise,
   RpeFeedback,
   SetLog,
   WorkoutSession,
 } from '../types';
+import { Button, IconButton } from '../ui/Button';
+import { Stepper } from '../ui/Controls';
+import { Card, ProgressBar, Stat } from '../ui/Layout';
+import { AlertDialog, DialogAction } from '../ui/Sheet';
+import { Toast } from '../ui/Toast';
 import { ExerciseDiagram } from './ExerciseDiagram';
-import { ExerciseTutorialModal } from './ExerciseTutorialModal';
+import { HoldTimer, RestTimer } from './WorkoutTimers';
+
+const ExerciseTutorialModal = lazyView(() =>
+  import('./ExerciseTutorialModal').then((m) => m.ExerciseTutorialModal)
+);
 
 interface ActiveWorkoutProps {
   data: AppData;
   programId: string;
   session: WorkoutSession;
-  onFinishWorkout: (
-    completed: CompletedWorkout,
-    shouldSyncDrive: boolean
-  ) => Promise<void>;
-  onCancel: () => void;
+  resume?: ActiveWorkoutSnapshot;
+  onFinishWorkout: (completed: CompletedWorkout, shouldSyncDrive: boolean) => Promise<void>;
+  /** Leaves the workout; its progress stays saved */
+  onPause: () => void;
+  /** Leaves the workout and forgets it */
+  onAbandon: () => void;
   onToggleSound: () => void;
 }
 
-interface WorkingExercise extends PlannedExercise {
-  logs: SetLog[];
-  rpe?: RpeFeedback;
-}
+const PHASE_LABELS = {
+  warmup: 'Échauffement',
+  main: 'Corps de séance',
+  cooldown: 'Retour au calme',
+} as const;
 
-function adaptExercisesForEnergy(
-  session: WorkoutSession,
-  energy: EnergyCheckIn
-): WorkingExercise[] {
-  return session.exercises.map((pe) => {
+const ENERGY_OPTIONS: ReadonlyArray<{
+  id: EnergyCheckIn;
+  icon: LucideIcon;
+  tone: string;
+  title: string;
+  text: (minutes: number) => string;
+}> = [
+  {
+    id: 'fire',
+    icon: Flame,
+    tone: 'bg-warn/15 text-warn-ink',
+    title: 'En feu',
+    text: () => 'Bonus optionnel : +1 série sur les exercices principaux',
+  },
+  {
+    id: 'normal',
+    icon: ThumbsUp,
+    tone: 'bg-accent/15 text-accent-ink',
+    title: 'Normal',
+    text: (minutes) => `Programme exact prévu (~${minutes} min)`,
+  },
+  {
+    id: 'tired',
+    icon: BatteryCharging,
+    tone: 'bg-ok/15 text-ok-ink',
+    title: 'Fatigué / Courbaturé',
+    text: () => 'Adapté en douceur : -20 % de volume et +20s de repos',
+  },
+];
+
+const RPE_OPTIONS: ReadonlyArray<[RpeFeedback, string, string]> = [
+  ['too_easy', 'Trop facile', 'bg-ok/15 text-ok-ink'],
+  ['perfect', 'Parfait', 'bg-accent/15 text-accent-ink'],
+  ['hard', 'Difficile', 'bg-warn/15 text-warn-ink'],
+  ['failed', 'Échec', 'bg-danger/15 text-danger-ink'],
+];
+
+function adaptExercisesForEnergy(session: WorkoutSession, energy: EnergyCheckIn): WorkingExercise[] {
+  return session.exercises.flatMap((pe) => {
     const def = getExerciseById(pe.exerciseId);
-    let sets = pe.sets;
-    let targetValue = pe.targetValue;
-    let restSeconds = pe.restSeconds;
+    // An id this version does not know (newer backup) must not block the whole session
+    if (!def) return [];
+    let { sets, targetValue, restSeconds } = pe;
 
     if (pe.phase === 'main') {
       if (energy === 'fire') {
         if (sets < 5) sets = sets + 1;
       } else if (energy === 'tired') {
-        targetValue = Math.max(def?.isTimed ? 15 : 3, Math.round(targetValue * 0.8));
+        targetValue = Math.max(def.isTimed ? 15 : 3, Math.round(targetValue * 0.8));
         restSeconds = restSeconds + 20;
       }
     }
-
-    return {
-      ...pe,
-      sets,
-      targetValue,
-      restSeconds,
-      logs: [],
-    };
+    return [{ ...pe, sets, targetValue, restSeconds, logs: [] }];
   });
-}
-
-function formatClock(sec: number): string {
-  const s = Math.max(0, Math.ceil(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${String(r).padStart(2, '0')}`;
 }
 
 export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
   data,
   programId,
   session,
+  resume,
   onFinishWorkout,
-  onCancel,
+  onPause,
+  onAbandon,
   onToggleSound,
 }) => {
-  const [stage, setStage] = useState<'checkin' | 'active' | 'summary'>('checkin');
-  const [energy, setEnergy] = useState<EnergyCheckIn>('normal');
-  const [startedAt] = useState<number>(() => Date.now());
-  const [items, setItems] = useState<WorkingExercise[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [inputValue, setInputValue] = useState(10);
+  const [stage, setStage] = useState<'checkin' | 'active' | 'summary'>(
+    resume ? (resume.completed ? 'summary' : 'active') : 'checkin'
+  );
+  const [energy, setEnergy] = useState<EnergyCheckIn>(resume?.energy ?? 'normal');
+  const [startedAt] = useState(() => Date.now() - (resume?.elapsedMs ?? 0));
+  const [items, setItems] = useState<WorkingExercise[]>(resume?.items ?? []);
+  const [currentIndex, setCurrentIndex] = useState(resume?.currentIndex ?? 0);
+  const [inputValue, setInputValue] = useState(
+    () => resume?.items[resume.currentIndex]?.targetValue ?? 10
+  );
+  const [restEndTime, setRestEndTime] = useState<number | null>(() =>
+    resume?.restEndTime && resume.restEndTime > Date.now() ? resume.restEndTime : null
+  );
+  const [completedWorkout, setCompletedWorkout] = useState<CompletedWorkout | null>(resume?.completed ?? null);
 
-  // Rest timer (timestamp-based for iOS Safari reliability)
-  const [restEndTime, setRestEndTime] = useState<number | null>(null);
-  const [restRemainingSec, setRestRemainingSec] = useState(0);
-  const lastTickSecRef = useRef<number | null>(null);
-
-  // Optional hold timer for timed exercises
-  const [holdEndTime, setHoldEndTime] = useState<number | null>(null);
-  const [holdRemainingSec, setHoldRemainingSec] = useState(0);
-
-  // Tutorial modal
   const [tutorialExId, setTutorialExId] = useState<string | null>(null);
-
-  // Undo toast for "Valider tout l'exercice"
-  const [undoSnapshot, setUndoSnapshot] = useState<{
-    prevItems: WorkingExercise[];
-    prevIndex: number;
+  const [tutorialUsed, setTutorialUsed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [undo, setUndo] = useState<{
+    items: WorkingExercise[];
+    index: number;
+    restEndTime: number | null;
     label: string;
   } | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
-
-  // Summary state
-  const [completedWorkout, setCompletedWorkout] = useState<CompletedWorkout | null>(null);
-  const [syncing, setSyncing] = useState(false);
-  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const currentItem = items[currentIndex];
   const currentDef = currentItem ? getExerciseById(currentItem.exerciseId) : undefined;
   const soundEnabled = data.settings.soundEnabled;
+  const isLastExercise = currentIndex >= items.length - 1;
 
-  // Enable/disable Wake Lock while active
   useEffect(() => {
-    if (stage === 'active') {
-      enableWakeLock().catch(() => undefined);
-    } else {
-      disableWakeLock().catch(() => undefined);
-    }
+    if (stage === 'active') enableWakeLock().catch(() => undefined);
+    else disableWakeLock().catch(() => undefined);
     return () => {
       disableWakeLock().catch(() => undefined);
     };
   }, [stage]);
 
-  // Sync inputValue when switching exercise
   useEffect(() => {
-    if (currentItem) {
-      setInputValue(currentItem.targetValue);
-      setHoldEndTime(null);
-      setHoldRemainingSec(currentItem.targetValue);
-    }
-  }, [currentIndex, currentItem?.exerciseId]);
-
-  // Timestamp-based Rest Timer loop
-  useEffect(() => {
-    if (!restEndTime) {
-      setRestRemainingSec(0);
-      lastTickSecRef.current = null;
-      return;
-    }
-
-    const update = () => {
-      const rem = (restEndTime - Date.now()) / 1000;
-      if (rem <= 0) {
-        setRestEndTime(null);
-        setRestRemainingSec(0);
-        lastTickSecRef.current = null;
-        playRestEndBeep(soundEnabled);
-        triggerHaptic([120, 60, 120]);
-        return;
-      }
-      const ceilRem = Math.ceil(rem);
-      setRestRemainingSec(ceilRem);
-      if (ceilRem <= 3 && ceilRem > 0 && lastTickSecRef.current !== ceilRem) {
-        lastTickSecRef.current = ceilRem;
-        playCountdownTick(soundEnabled);
-      }
-    };
-
-    update();
-    const id = window.setInterval(update, 200);
-    const onVis = () => update();
-    document.addEventListener('visibilitychange', onVis);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    whenIdle(() => ExerciseTutorialModal.preload());
     return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVis);
+      document.body.style.overflow = previous;
+      window.clearTimeout(undoTimer.current);
     };
-  }, [restEndTime, soundEnabled]);
+  }, []);
 
-  // Timestamp-based Hold Timer for timed exercises
+  // Save after every step and when the phone locks, so a closed app never loses a workout
   useEffect(() => {
-    if (!holdEndTime) return;
-    const update = () => {
-      const rem = (holdEndTime - Date.now()) / 1000;
-      if (rem <= 0) {
-        setHoldEndTime(null);
-        setHoldRemainingSec(0);
-        playRestEndBeep(soundEnabled);
-        triggerHaptic([100, 50, 100]);
-        return;
-      }
-      setHoldRemainingSec(Math.ceil(rem));
+    if (stage === 'checkin' || items.length === 0) return;
+    const save = () =>
+      saveActiveWorkout({
+        version: 1,
+        programId,
+        session,
+        energy,
+        elapsedMs: Date.now() - startedAt,
+        savedAt: Date.now(),
+        items,
+        currentIndex,
+        restEndTime,
+        completed: completedWorkout,
+      });
+    save();
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') save();
     };
-    update();
-    const id = window.setInterval(update, 200);
-    return () => window.clearInterval(id);
-  }, [holdEndTime, soundEnabled]);
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [stage, programId, session, energy, startedAt, items, currentIndex, restEndTime, completedWorkout]);
 
-  // Progress calculation
-  const { totalPlannedSets, totalDoneSets } = useMemo(() => {
-    const planned = items.reduce((acc, it) => acc + it.sets, 0);
-    const done = items.reduce((acc, it) => acc + it.logs.filter((l) => l.completed).length, 0);
-    return { totalPlannedSets: Math.max(1, planned), totalDoneSets: done };
-  }, [items]);
+  const { plannedSets, doneSets } = useMemo(
+    () => ({
+      plannedSets: Math.max(1, items.reduce((sum, item) => sum + item.sets, 0)),
+      doneSets: items.reduce((sum, item) => sum + item.logs.filter((log) => log.completed).length, 0),
+    }),
+    [items]
+  );
+  const progress = Math.min(1, doneSets / plannedSets);
 
-  const progressPct = Math.min(100, Math.round((totalDoneSets / totalPlannedSets) * 100));
+  const goTo = (index: number, list: WorkingExercise[] = items) => {
+    setCurrentIndex(index);
+    setInputValue(list[index].targetValue);
+    scrollRef.current?.scrollTo(0, 0);
+  };
 
   const startWithEnergy = (selected: EnergyCheckIn) => {
     unlockAudio();
-    setEnergy(selected);
     const adapted = adaptExercisesForEnergy(session, selected);
+    setEnergy(selected);
     setItems(adapted);
-    setCurrentIndex(0);
+    goTo(0, adapted);
     setStage('active');
   };
 
@@ -288,16 +280,53 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     const preview = applyProgressiveOverload(data.programs, data.personalRecords, draft);
     draft.personalRecordsHit = preview.personalRecordsHit;
     draft.nextAdjustmentsSummary = preview.nextAdjustmentsSummary;
-
     return draft;
   };
 
   const finalizeSession = (finalItems: WorkingExercise[]) => {
     setRestEndTime(null);
-    const done = buildCompletedSummary(finalItems);
-    setCompletedWorkout(done);
+    setLeaving(false);
+    clearUndo();
+    setCompletedWorkout(buildCompletedSummary(finalItems));
     setStage('summary');
     playWorkoutCompleteFanfare(soundEnabled);
+  };
+
+  const advance = (list: WorkingExercise[] = items) => {
+    if (currentIndex >= list.length - 1) finalizeSession(list);
+    else goTo(currentIndex + 1, list);
+  };
+
+  const clearUndo = () => {
+    window.clearTimeout(undoTimer.current);
+    setUndo(null);
+  };
+
+  const logSets = (count: number): WorkingExercise[] => {
+    const timestamp = new Date().toISOString();
+    return items.map((item, index) => {
+      if (index !== currentIndex) return item;
+      const added: SetLog[] = Array.from({ length: count }, (_, i) => ({
+        setNumber: item.logs.length + i + 1,
+        value: Math.max(1, inputValue),
+        completed: true,
+        timestamp,
+      }));
+      return { ...item, logs: [...item.logs, ...added] };
+    });
+  };
+
+  /** Main exercises then ask how it felt: that answer drives the next session's targets. */
+  const afterSets = (nextItems: WorkingExercise[]) => {
+    const item = nextItems[currentIndex];
+    const exerciseComplete = item.logs.length >= item.sets;
+    if (exerciseComplete && isLastExercise) {
+      if (item.phase === 'main') setRestEndTime(null);
+      else finalizeSession(nextItems);
+      return;
+    }
+    setRestEndTime(Date.now() + item.restSeconds * 1000);
+    if (exerciseComplete && item.phase !== 'main') goTo(currentIndex + 1, nextItems);
   };
 
   const handleValidateSingleSet = () => {
@@ -305,39 +334,9 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     unlockAudio();
     playSetValidatedBeep(soundEnabled);
     triggerHaptic(35);
-
-    const nextItems = items.map((it, idx) => {
-      if (idx !== currentIndex) return it;
-      const newLog: SetLog = {
-        setNumber: it.logs.length + 1,
-        value: Math.max(1, inputValue),
-        completed: true,
-        timestamp: new Date().toISOString(),
-      };
-      return { ...it, logs: [...it.logs, newLog] };
-    });
+    const nextItems = logSets(1);
     setItems(nextItems);
-
-    const updatedCurrent = nextItems[currentIndex];
-    const isLastSetOfExercise = updatedCurrent.logs.length >= updatedCurrent.sets;
-
-    if (isLastSetOfExercise) {
-      if (currentIndex >= nextItems.length - 1) {
-        if (currentItem.phase !== 'main') {
-          finalizeSession(nextItems);
-        } else {
-          // Allow RPE selection on final main exercise
-          setRestEndTime(null);
-        }
-      } else {
-        setRestEndTime(Date.now() + updatedCurrent.restSeconds * 1000);
-        if (currentItem.phase !== 'main') {
-          setCurrentIndex((i) => i + 1);
-        }
-      }
-    } else {
-      setRestEndTime(Date.now() + updatedCurrent.restSeconds * 1000);
-    }
+    afterSets(nextItems);
   };
 
   const handleValidateAllExercise = () => {
@@ -346,589 +345,414 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     playSetValidatedBeep(soundEnabled);
     triggerHaptic(45);
 
-    // Save snapshot for 4s undo toast
-    setUndoSnapshot({
-      prevItems: items.map((it) => ({ ...it, logs: [...it.logs] })),
-      prevIndex: currentIndex,
-      label: `${currentDef?.name ?? 'Exercice'} validé`,
-    });
-    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-    undoTimerRef.current = window.setTimeout(() => setUndoSnapshot(null), 4000);
+    window.clearTimeout(undoTimer.current);
+    setUndo({ items, index: currentIndex, restEndTime, label: `${currentDef?.name ?? 'Exercice'} validé` });
+    undoTimer.current = window.setTimeout(() => setUndo(null), 4000);
 
-    const remainingCount = Math.max(0, currentItem.sets - currentItem.logs.length);
-    const addedLogs: SetLog[] = Array.from({ length: remainingCount }, (_, idx) => ({
-      setNumber: currentItem.logs.length + idx + 1,
-      value: Math.max(1, inputValue),
-      completed: true,
-      timestamp: new Date().toISOString(),
-    }));
-
-    const nextItems = items.map((it, idx) =>
-      idx === currentIndex ? { ...it, logs: [...it.logs, ...addedLogs] } : it
-    );
+    const nextItems = logSets(Math.max(0, currentItem.sets - currentItem.logs.length));
     setItems(nextItems);
-
-    if (currentIndex >= nextItems.length - 1) {
-      finalizeSession(nextItems);
-    } else {
-      setRestEndTime(Date.now() + currentItem.restSeconds * 1000);
-      setCurrentIndex((i) => i + 1);
-    }
+    afterSets(nextItems);
   };
 
   const handleUndo = () => {
-    if (!undoSnapshot) return;
-    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-    setItems(undoSnapshot.prevItems);
-    setCurrentIndex(undoSnapshot.prevIndex);
-    setUndoSnapshot(null);
+    if (!undo) return;
+    setItems(undo.items);
+    setRestEndTime(undo.restEndTime && undo.restEndTime > Date.now() ? undo.restEndTime : null);
+    goTo(undo.index, undo.items);
+    clearUndo();
   };
 
   const handleSetRpe = (rpe: RpeFeedback) => {
-    const nextItems = items.map((it, idx) => (idx === currentIndex ? { ...it, rpe } : it));
+    clearUndo();
+    const nextItems = items.map((item, index) => (index === currentIndex ? { ...item, rpe } : item));
     setItems(nextItems);
-
-    const updatedCurrent = nextItems[currentIndex];
-    if (updatedCurrent.logs.length >= updatedCurrent.sets) {
-      if (currentIndex >= nextItems.length - 1) {
-        finalizeSession(nextItems);
-      } else {
-        setCurrentIndex((i) => i + 1);
-      }
-    }
+    advance(nextItems);
   };
 
   const handleReplaceCurrentExercise = (newExerciseId: string) => {
     const newDef = getExerciseById(newExerciseId);
     if (!newDef) return;
+    const targetValue = newDef.isTimed ? 30 : currentItem.targetValue;
     setItems((prev) =>
-      prev.map((it, idx) =>
-        idx === currentIndex
-          ? { ...it, exerciseId: newExerciseId, targetValue: newDef.isTimed ? 30 : it.targetValue }
-          : it
+      prev.map((item, index) =>
+        index === currentIndex ? { ...item, exerciseId: newExerciseId, targetValue } : item
       )
     );
+    setInputValue(targetValue);
   };
 
-  const lastPerf = currentItem ? data.personalRecords[currentItem.exerciseId] : undefined;
-  const exerciseDone = currentItem ? currentItem.logs.length >= currentItem.sets : false;
+  const openTutorial = (exerciseId: string) => {
+    setTutorialUsed(true);
+    setTutorialExId(exerciseId);
+  };
 
-  // STAGE 1: CHECK-IN EXPRESS
+  /* ---------- Stage 1: express check-in ---------- */
   if (stage === 'checkin') {
     return (
-      <div className="fixed inset-0 z-40 flex flex-col bg-[#0f111a] px-4 safe-top safe-bottom">
-        <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-between py-4">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-800 text-slate-300"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
-              Check-in express
-            </span>
-            <div className="w-11" />
-          </div>
-
-          <div className="animate-fade-up space-y-6">
-            <div className="text-center">
-              <p className="text-sm font-medium text-cyan-300">{session.title}</p>
-              <h1 className="mt-1 text-2xl font-extrabold text-white">
-                Comment est ton énergie aujourd’hui ?
-              </h1>
-              <p className="mt-2 text-sm text-slate-400">
-                On adapte automatiquement la séance à la volée pour garder la régularité sans te
-                blesser.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={() => startWithEnergy('fire')}
-                className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl border border-amber-500/40 bg-amber-500/10 p-4 text-left active:scale-[0.98]"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
-                  <Flame className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-base font-bold text-white">En feu</p>
-                  <p className="text-xs text-amber-200/80">
-                    Bonus optionnel : +1 série sur les exercices principaux
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => startWithEnergy('normal')}
-                className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl border border-cyan-500/40 bg-cyan-500/10 p-4 text-left active:scale-[0.98]"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/20 text-cyan-400">
-                  <ThumbsUp className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-base font-bold text-white">Normal</p>
-                  <p className="text-xs text-cyan-200/80">
-                    Programme exact prévu (~{session.estimatedMinutes} min)
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => startWithEnergy('tired')}
-                className="flex min-h-[76px] w-full items-center gap-4 rounded-3xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-left active:scale-[0.98]"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
-                  <BatteryCharging className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-base font-bold text-white">Fatigué / Courbaturé</p>
-                  <p className="text-xs text-emerald-200/80">
-                    Adapté en douceur : -20 % de volume et +20s de repos
-                  </p>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div />
-        </div>
-      </div>
-    );
-  }
-
-  // STAGE 3: SUMMARY & SYNC
-  if (stage === 'summary' && completedWorkout) {
-    return (
-      <div className="fixed inset-0 z-40 overflow-y-auto bg-[#0f111a] px-4 safe-top safe-bottom">
-        <div className="mx-auto max-w-lg py-6 animate-fade-up space-y-5">
-          <div className="text-center">
-            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-500/20 text-emerald-400">
-              <CheckCheck className="h-8 w-8" />
-            </div>
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              Séance terminée !
+      <section aria-label="Check-in express" className="safe-top safe-bottom fixed inset-0 z-40 overflow-y-auto bg-bg px-4">
+        <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-between gap-8 pb-4">
+          <IconButton icon={X} label="Annuler" onClick={onAbandon} />
+          <div className="anim-view">
+            <p className="text-body font-medium text-accent-ink">{session.title}</p>
+            <h1 className="mt-1 text-title1 text-ink">Comment est ton énergie aujourd’hui ?</h1>
+            <p className="mt-2 text-body text-ink-2">
+              On adapte automatiquement la séance à la volée pour garder la régularité sans te blesser.
             </p>
-            <h1 className="mt-1 text-2xl font-extrabold text-white">{completedWorkout.sessionTitle}</h1>
           </div>
-
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-slate-700/60 bg-[#161925] p-3 text-center">
-              <p className="text-xl font-extrabold text-white">{completedWorkout.durationMinutes}</p>
-              <p className="text-[11px] text-slate-400">minutes</p>
-            </div>
-            <div className="rounded-2xl border border-slate-700/60 bg-[#161925] p-3 text-center">
-              <p className="text-xl font-extrabold text-cyan-300">{completedWorkout.totalReps}</p>
-              <p className="text-[11px] text-slate-400">répétitions</p>
-            </div>
-            <div className="rounded-2xl border border-slate-700/60 bg-[#161925] p-3 text-center">
-              <p className="text-xl font-extrabold text-amber-300">
-                ~{completedWorkout.estimatedCalories}
-              </p>
-              <p className="text-[11px] text-slate-400">kcal est.</p>
-            </div>
-          </div>
-
-          {completedWorkout.personalRecordsHit.length > 0 && (
-            <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
-              <h3 className="mb-2 text-sm font-bold text-amber-300">Nouveaux records personnels</h3>
-              <ul className="space-y-1 text-sm text-amber-100">
-                {completedWorkout.personalRecordsHit.map((pr, idx) => (
-                  <li key={idx}>• {pr}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {completedWorkout.nextAdjustmentsSummary.length > 0 && (
-            <div className="rounded-2xl border border-cyan-500/30 bg-[#161925] p-4">
-              <h3 className="mb-2 text-sm font-bold text-cyan-300">
-                Adaptations calculées pour la prochaine séance
-              </h3>
-              <ul className="space-y-1.5 text-xs leading-relaxed text-slate-200">
-                {completedWorkout.nextAdjustmentsSummary.map((adj, idx) => (
-                  <li key={idx}>• {adj}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={async () => {
-                setSyncing(true);
-                await onFinishWorkout(completedWorkout, true);
-                setSyncing(false);
-              }}
-              className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-base font-extrabold text-slate-950 shadow-lg active:scale-[0.98] disabled:opacity-60"
-            >
-              <CloudUpload className="h-5 w-5" />
-              {syncing ? 'Synchronisation…' : 'Terminer & Synchroniser sur Google Drive'}
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await sendWorkoutToAppleHealth(
-                  completedWorkout,
-                  data.settings.appleShortcutName
-                );
-                setHealthFeedback(
-                  res.copiedToClipboard
-                    ? 'Raccourci lancé + JSON copié dans le presse-papiers en secours.'
-                    : 'Ouverture de Raccourcis iOS en cours…'
-                );
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 text-sm font-bold text-rose-200 active:scale-[0.98]"
-            >
-              <HeartPulse className="h-5 w-5" />
-              Envoyer à Apple Santé
-            </button>
-            {healthFeedback && (
-              <p className="text-center text-xs text-slate-400">{healthFeedback}</p>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onFinishWorkout(completedWorkout, false)}
-              className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-slate-700 bg-[#161925] text-sm font-semibold text-slate-300"
-            >
-              Terminer (sauvegarde locale uniquement)
-            </button>
+          <div className="stagger space-y-3">
+            {ENERGY_OPTIONS.map(({ id, icon: Icon, tone, title, text }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => startWithEnergy(id)}
+                className="press press-soft hairline flex min-h-[80px] w-full items-center gap-4 rounded-card bg-surface p-4 text-left shadow-card"
+              >
+                <span className={cx('flex h-12 w-12 shrink-0 items-center justify-center rounded-full', tone)}>
+                  <Icon aria-hidden className="h-6 w-6" />
+                </span>
+                <span>
+                  <span className="block text-title3 text-ink">{title}</span>
+                  <span className="block text-sub text-ink-2">{text(session.estimatedMinutes)}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </div>
-      </div>
+      </section>
     );
   }
 
-  // STAGE 2: ACTIVE WORKOUT
+  /* ---------- Stage 3: summary ---------- */
+  if (stage === 'summary' && completedWorkout) {
+    return <WorkoutSummary data={data} workout={completedWorkout} onFinish={onFinishWorkout} />;
+  }
+
+  /* ---------- Stage 2: workout ---------- */
   if (!currentItem || !currentDef) return null;
 
-  const phaseLabel =
-    currentItem.phase === 'warmup'
-      ? 'Échauffement'
-      : currentItem.phase === 'cooldown'
-      ? 'Retour au calme'
-      : 'Corps de séance';
+  const unit = currentDef.isTimed ? 's' : '';
+  const record = data.personalRecords[currentItem.exerciseId];
+  const exerciseDone = currentItem.logs.length >= currentItem.sets;
+  const nextDef = isLastExercise ? undefined : getExerciseById(items[currentIndex + 1].exerciseId);
 
-  const isResting = restEndTime !== null && restRemainingSec > 0;
+  const leaveActions: DialogAction[] = [
+    { label: 'Continuer la séance', variant: 'primary', onSelect: () => setLeaving(false) },
+    { label: 'Mettre en pause', onSelect: onPause },
+  ];
+  if (doneSets > 0) {
+    leaveActions.push({ label: 'Terminer maintenant', onSelect: () => finalizeSession(items) });
+  }
+  leaveActions.push({ label: 'Abandonner la séance', variant: 'danger', onSelect: onAbandon });
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[#0f111a]">
-      {/* Top Progress Bar */}
-      <div className="border-b border-slate-800/80 bg-[#0f111a]/95 px-4 pb-3 safe-top">
-        <div className="mx-auto max-w-lg">
-          <div className="mb-2 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800/80 text-slate-300"
-              aria-label="Quitter la séance"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <div className="text-center">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">
-                {phaseLabel} · Exo {currentIndex + 1}/{items.length}
+    <section aria-label="Séance en cours" className="fixed inset-0 z-40 flex flex-col bg-bg">
+      <div className="safe-top shrink-0 px-4 pb-3">
+        <div className="mx-auto max-w-2xl">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <IconButton icon={X} label="Quitter la séance" onClick={() => setLeaving(true)} />
+            <div className="min-w-0 text-center">
+              <p className="truncate text-body font-semibold text-ink">{PHASE_LABELS[currentItem.phase]}</p>
+              <p className="tnum text-sub text-ink-2">
+                Exercice {currentIndex + 1} sur {items.length}
               </p>
-              <p className="text-xs text-slate-400">{progressPct} % terminé</p>
             </div>
-            <button
-              type="button"
+            <IconButton
+              icon={soundEnabled ? Volume2 : VolumeX}
+              label={soundEnabled ? 'Couper le son' : 'Activer le son'}
               onClick={onToggleSound}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800/80 text-slate-200"
-              aria-label="Activer ou couper le son"
-            >
-              {soundEnabled ? <Volume2 className="h-5 w-5 text-cyan-400" /> : <VolumeX className="h-5 w-5 text-slate-500" />}
-            </button>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
             />
+          </div>
+          <ProgressBar label="Progression de la séance" value={progress} />
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-2">
+        <div key={`${currentIndex}-${currentItem.exerciseId}`} className="anim-view mx-auto max-w-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-title2 text-ink">{currentDef.name}</h1>
+              <p className="tnum mt-0.5 text-sub text-ink-2">
+                {currentDef.primaryMuscles.join(' · ')}
+                {record ? ` · Record : ${record.bestValue}${unit}` : ''}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="tinted"
+              icon={BookOpen}
+              className="shrink-0"
+              aria-label={`Tutoriel : ${currentDef.name}`}
+              onClick={() => openTutorial(currentDef.id)}
+            >
+              Tuto
+            </Button>
+          </div>
+
+          <ExerciseDiagram exerciseId={currentDef.id} compact className="mt-3.5" />
+
+          <ol className="mt-4 flex gap-1.5" aria-label="Séries">
+            {Array.from({ length: currentItem.sets }, (_, i) => {
+              const log = currentItem.logs[i];
+              const isCurrent = i === currentItem.logs.length;
+              return (
+                <li
+                  key={i}
+                  className={cx(
+                    'tnum flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center rounded-chip border text-sub font-semibold transition-colors duration-std',
+                    log
+                      ? 'border-transparent bg-ok/15 text-ok-ink'
+                      : isCurrent
+                        ? 'border-accent bg-accent/10 text-ink'
+                        : 'border-line/10 text-ink-3'
+                  )}
+                >
+                  <span className="text-cap font-medium">{log ? <Check aria-label="Faite" className="h-3.5 w-3.5" strokeWidth={3} /> : `S${i + 1}`}</span>
+                  {log ? log.value : currentItem.targetValue}
+                  {unit}
+                </li>
+              );
+            })}
+          </ol>
+
+          {!exerciseDone && (
+            <Card className="mt-4">
+              <Stepper
+                decreaseLabel={currentDef.isTimed ? 'Retirer 5 secondes' : 'Retirer une répétition'}
+                increaseLabel={currentDef.isTimed ? 'Ajouter 5 secondes' : 'Ajouter une répétition'}
+                onDecrease={() => setInputValue((v) => Math.max(1, v - (currentDef.isTimed ? 5 : 1)))}
+                onIncrease={() => setInputValue((v) => v + (currentDef.isTimed ? 5 : 1))}
+              >
+                <p aria-live="polite" className="tnum text-ink">
+                  <span className="text-display">{inputValue}</span>
+                  <span className="ml-1 text-body font-medium text-ink-2">{currentDef.isTimed ? 'sec' : 'reps'}</span>
+                </p>
+                <p className="tnum text-sub text-ink-2">
+                  Cible : {currentItem.targetValue}
+                  {unit} · Repos {currentItem.restSeconds}s
+                </p>
+              </Stepper>
+              {currentDef.isTimed && (
+                <div className="hairline-t mt-4 pt-4">
+                  <HoldTimer
+                    key={`${currentIndex}-${currentItem.logs.length}`}
+                    seconds={inputValue}
+                    soundEnabled={soundEnabled}
+                  />
+                </div>
+              )}
+            </Card>
+          )}
+
+          {currentItem.note && <p className="mt-3 text-sub text-ink-2">{currentItem.note}</p>}
+
+          <Button
+            variant="plain"
+            size="sm"
+            icon={RefreshCw}
+            block
+            className="mt-3"
+            onClick={() => openTutorial(currentDef.id)}
+          >
+            Remplacer par plus facile / plus dur
+          </Button>
+
+          <div className="mt-1 flex items-center gap-2">
+            {currentIndex > 0 && (
+              <IconButton icon={ChevronLeft} label="Exercice précédent" onClick={() => goTo(currentIndex - 1)} />
+            )}
+            {nextDef && (
+              <button
+                type="button"
+                onClick={() => goTo(currentIndex + 1)}
+                className="press press-soft flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-3 rounded-ctl px-3 text-left hover:bg-raised"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sub text-ink-3">Ensuite</span>
+                  <span className="block truncate text-body font-medium text-ink-2">{nextDef.name}</span>
+                </span>
+                <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-ink-3" />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="mx-auto flex w-full max-w-lg flex-1 flex-col overflow-y-auto px-4 py-4">
-        {/* Floating Rest Timer Banner (timestamp-based) */}
-        {isResting && (
-          <div className="mb-4 rounded-3xl border border-cyan-400/40 bg-gradient-to-r from-cyan-950/90 to-blue-950/90 p-4 shadow-lg">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
-                <Timer className="h-4 w-4" /> Repos en cours
-              </span>
-              <span className="font-mono text-3xl font-extrabold text-white">
-                {formatClock(restRemainingSec)}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setRestEndTime((prev) => (prev ? Math.max(Date.now() + 1000, prev - 15_000) : null))
-                }
-                className="min-h-[44px] rounded-xl bg-slate-800/90 text-xs font-bold text-slate-200 active:scale-95"
-              >
-                -15s
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setRestEndTime((prev) => (prev ? prev + 15_000 : Date.now() + 15_000))
-                }
-                className="min-h-[44px] rounded-xl bg-slate-800/90 text-xs font-bold text-slate-200 active:scale-95"
-              >
-                +15s
-              </button>
-              <button
-                type="button"
-                onClick={() => setRestEndTime(null)}
-                className="flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-cyan-500 text-xs font-extrabold text-slate-950 active:scale-95"
-              >
-                <SkipForward className="h-4 w-4" /> Passer
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Current Exercise Card */}
-        <div className="mb-4 rounded-3xl border border-slate-700/80 bg-[#161925] p-5">
-          <div className="mb-3 flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-2xl font-extrabold leading-tight text-white">{currentDef.name}</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                {currentDef.primaryMuscles.join(' · ')}
-                {lastPerf ? ` · Record: ${lastPerf.bestValue}${currentDef.isTimed ? 's' : ''}` : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTutorialExId(currentDef.id)}
-              className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 text-xs font-bold text-cyan-200 active:scale-95"
-            >
-              <BookOpen className="h-4 w-4" />
-              Tuto & Détails
-            </button>
-          </div>
-
-          {/* Aperçu animé compact (pausable d'un tap, n'affecte jamais le timer) */}
-          <ExerciseDiagram
-            exerciseId={currentDef.id}
-            compact
-            className="mb-3.5"
-          />
-
-          {/* Sets Tracker Dots */}
-          <div className="mb-4 flex flex-wrap gap-2">
-            {Array.from({ length: currentItem.sets }, (_, i) => {
-              const log = currentItem.logs[i];
-              return (
-                <div
-                  key={i}
-                  className={`flex min-w-[54px] flex-col items-center rounded-xl border px-2.5 py-2 text-xs font-bold ${
-                    log
-                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                      : i === currentItem.logs.length
-                      ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
-                      : 'border-slate-700/70 bg-[#0f111a] text-slate-500'
-                  }`}
-                >
-                  <span>S{i + 1}</span>
-                  <span className="text-[11px] font-semibold">
-                    {log ? `${log.value}${currentDef.isTimed ? 's' : ''}` : `${currentItem.targetValue}${currentDef.isTimed ? 's' : ''}`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Timed exercise hold timer */}
-          {currentDef.isTimed && !exerciseDone && (
-            <div className="mb-4 flex items-center justify-between rounded-2xl border border-slate-700/70 bg-[#0f111a] p-3.5">
-              <div>
-                <p className="text-[11px] font-semibold uppercase text-slate-400">Chrono maintien</p>
-                <p className="font-mono text-2xl font-extrabold text-cyan-300">
-                  {formatClock(holdEndTime ? holdRemainingSec : inputValue)}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    unlockAudio();
-                    if (holdEndTime) {
-                      setHoldEndTime(null);
-                    } else {
-                      setHoldEndTime(Date.now() + inputValue * 1000);
-                    }
-                  }}
-                  className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 text-xs font-extrabold text-slate-950"
-                >
-                  {holdEndTime ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  {holdEndTime ? 'Pause' : 'Démarrer'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHoldEndTime(null);
-                    setHoldRemainingSec(inputValue);
-                  }}
-                  className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-slate-300"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
+      {/* Always within thumb reach */}
+      <div className="bar-glass hairline-t safe-bottom relative shrink-0 px-4 pt-3">
+        <Toast message={undo?.label ?? null} action={{ label: 'Annuler', onSelect: handleUndo }} />
+        <div className="mx-auto max-w-2xl">
+          {restEndTime !== null && (
+            <RestTimer endTime={restEndTime} soundEnabled={soundEnabled} onChange={setRestEndTime} />
           )}
-
-          {/* Reps / Seconds Adjustment */}
-          {!exerciseDone && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-[#0f111a] p-3">
-              <button
-                type="button"
-                onClick={() =>
-                  setInputValue((v) => Math.max(1, v - (currentDef.isTimed ? 5 : 1)))
-                }
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-white active:scale-95"
-              >
-                <Minus className="h-5 w-5" />
-              </button>
-              <div className="text-center">
-                <p className="text-3xl font-extrabold text-white">
-                  {inputValue}
-                  <span className="ml-1 text-base font-semibold text-cyan-400">
-                    {currentDef.isTimed ? 'sec' : 'reps'}
-                  </span>
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Cible : {currentItem.targetValue} · Repos {currentItem.restSeconds}s
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInputValue((v) => v + (currentDef.isTimed ? 5 : 1))}
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-white active:scale-95"
-              >
-                <Plus className="h-5 w-5" />
-              </button>
-            </div>
-          )}
-
-          {/* Quick swap button */}
-          <button
-            type="button"
-            onClick={() => setTutorialExId(currentDef.id)}
-            className="mb-3 flex w-full items-center justify-center gap-1.5 py-1 text-xs font-semibold text-slate-400 hover:text-cyan-300"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Remplacer par plus facile / plus dur
-          </button>
-
-          {/* RPE feedback when exercise sets are done */}
           {exerciseDone && currentItem.phase === 'main' ? (
-            <div className="space-y-2.5">
-              <p className="text-center text-sm font-bold text-white">
+            <div className="anim-view">
+              <p className="mb-2.5 text-center text-body font-semibold text-ink">
                 Comment as-tu ressenti cet exercice ?
               </p>
               <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ['too_easy', 'Trop facile', 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'],
-                    ['perfect', 'Parfait', 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'],
-                    ['hard', 'Difficile', 'border-amber-400/40 bg-amber-500/15 text-amber-200'],
-                    ['failed', 'Échec', 'border-rose-400/40 bg-rose-500/15 text-rose-200'],
-                  ] as Array<[RpeFeedback, string, string]>
-                ).map(([val, label, cls]) => (
+                {RPE_OPTIONS.map(([value, label, tone]) => (
                   <button
-                    key={val}
+                    key={value}
                     type="button"
-                    onClick={() => handleSetRpe(val)}
-                    className={`min-h-[50px] rounded-2xl border text-sm font-bold active:scale-95 ${cls}`}
+                    onClick={() => handleSetRpe(value)}
+                    className={cx('press min-h-[50px] rounded-ctl text-body font-semibold', tone)}
                   >
                     {label}
                   </button>
                 ))}
               </div>
+              <Button variant="plain" size="sm" block className="mt-1" onClick={() => advance()}>
+                Continuer sans noter
+              </Button>
             </div>
+          ) : exerciseDone ? (
+            <Button variant="primary" size="lg" block trailingIcon={ChevronRight} onClick={() => advance()}>
+              Continuer
+            </Button>
           ) : (
-            <div className="space-y-2.5">
-              {/* Validation mode 1 */}
-              <button
-                type="button"
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={Check}
+                className="tnum"
                 onClick={handleValidateSingleSet}
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-base font-extrabold text-slate-950 shadow-lg active:scale-[0.98]"
               >
-                <Check className="h-5 w-5" />
                 Valider la série {currentItem.logs.length + 1}/{currentItem.sets}
-              </button>
-
-              {/* Validation mode 2 */}
-              <button
-                type="button"
-                onClick={handleValidateAllExercise}
-                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-sm font-bold text-emerald-200 active:scale-[0.98]"
-              >
-                <CheckCheck className="h-4 w-4" />
+              </Button>
+              <Button variant="plain" size="sm" block icon={CheckCheck} className="mt-1" onClick={handleValidateAllExercise}>
                 Valider tout l’exercice
-              </button>
-            </div>
+              </Button>
+            </>
           )}
         </div>
-
-        {/* Up next preview */}
-        {currentIndex < items.length - 1 && (
-          <button
-            type="button"
-            onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
-            className="flex min-h-[50px] w-full items-center justify-between rounded-2xl border border-slate-800 bg-[#161925]/70 px-4 text-left"
-          >
-            <div>
-              <p className="text-[10px] font-semibold uppercase text-slate-500">Ensuite</p>
-              <p className="text-sm font-semibold text-slate-200">
-                {getExerciseById(items[currentIndex + 1].exerciseId)?.name}
-              </p>
-            </div>
-            <ChevronRight className="h-5 w-5 text-slate-500" />
-          </button>
-        )}
       </div>
 
-      {/* Undo Toast (4s) */}
-      {undoSnapshot && (
-        <div
-          className="fixed inset-x-4 z-50 mx-auto max-w-md"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
-        >
-          <div className="flex items-center justify-between rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 shadow-2xl">
-            <span className="text-sm font-medium text-white">{undoSnapshot.label}</span>
-            <button
-              type="button"
-              onClick={handleUndo}
-              className="flex items-center gap-1 rounded-xl bg-cyan-500/20 px-3 py-1.5 text-xs font-bold text-cyan-300"
+      <AlertDialog
+        open={leaving}
+        title="Quitter la séance ?"
+        message="Ta progression est enregistrée au fur et à mesure. En pause, tu la retrouves dans l’onglet Aujourd’hui."
+        onDismiss={() => setLeaving(false)}
+        actions={leaveActions}
+      />
+
+      {/* The rest timer keeps running behind the tutorial */}
+      {tutorialUsed && (
+        <Suspense fallback={null}>
+          <ExerciseTutorialModal
+            exercise={tutorialExId ? getExerciseById(tutorialExId) ?? null : null}
+            onClose={() => setTutorialExId(null)}
+            onReplaceExercise={handleReplaceCurrentExercise}
+          />
+        </Suspense>
+      )}
+    </section>
+  );
+};
+
+/* ---------- Summary ---------- */
+
+const WorkoutSummary: React.FC<{
+  data: AppData;
+  workout: CompletedWorkout;
+  onFinish: (workout: CompletedWorkout, shouldSyncDrive: boolean) => Promise<void>;
+}> = ({ data, workout, onFinish }) => {
+  const [saving, setSaving] = useState(false);
+  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+  const driveReady = getEffectiveGoogleClientId(data.settings.googleClientId) !== '';
+
+  const finish = (sync: boolean) => {
+    if (saving) return;
+    setSaving(true);
+    void onFinish(workout, sync);
+  };
+
+  return (
+    <section aria-label="Bilan de la séance" className="fixed inset-0 z-40 flex flex-col bg-bg">
+      <div className="safe-top min-h-0 flex-1 overflow-y-auto px-4">
+        <div className="stagger mx-auto max-w-lg space-y-5 py-6">
+          <div className="text-center">
+            <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-ok text-ok-on">
+              <Check aria-hidden className="h-8 w-8" strokeWidth={3} />
+            </span>
+            <h1 className="text-title1 text-ink">Séance terminée !</h1>
+            <p className="mt-1 text-body text-ink-2">{workout.sessionTitle}</p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 text-center">
+            <Stat value={workout.durationMinutes} label="minutes" />
+            <Stat value={workout.totalReps} label="répétitions" />
+            <Stat value={`~${workout.estimatedCalories}`} label="kcal est." />
+          </div>
+
+          {workout.personalRecordsHit.length > 0 && (
+            <Card title="Nouveaux records personnels" icon={Trophy}>
+              <ul className="tnum space-y-1.5 text-body text-ink-2">
+                {workout.personalRecordsHit.map((record) => (
+                  <li key={record}>{record}</li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {workout.nextAdjustmentsSummary.length > 0 && (
+            <Card title="Adaptations calculées pour la prochaine séance">
+              <ul className="tnum space-y-1.5 text-body text-ink-2">
+                {workout.nextAdjustmentsSummary.map((adjustment) => (
+                  <li key={adjustment}>{adjustment}</li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <div>
+            <Button
+              block
+              icon={HeartPulse}
+              onClick={async () => {
+                const result = await sendWorkoutToAppleHealth(workout, data.settings.appleShortcutName);
+                setHealthFeedback(
+                  result.copiedToClipboard
+                    ? 'Raccourci lancé + JSON copié dans le presse-papiers en secours.'
+                    : 'Ouverture de Raccourcis iOS en cours…'
+                );
+              }}
             >
-              <Undo2 className="h-4 w-4" />
-              Annuler
-            </button>
+              Envoyer à Apple Santé
+            </Button>
+            {healthFeedback && (
+              <p role="status" className="mt-2 text-center text-sub text-ink-2">
+                {healthFeedback}
+              </p>
+            )}
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Tutorial Drawer (does not interrupt timer!) */}
-      <ExerciseTutorialModal
-        exercise={tutorialExId ? getExerciseById(tutorialExId) ?? null : null}
-        onClose={() => setTutorialExId(null)}
-        onSelectExercise={(id) => setTutorialExId(id)}
-        onReplaceExercise={(newId) => handleReplaceCurrentExercise(newId)}
-      />
-    </div>
+      <div className="bar-glass hairline-t safe-bottom shrink-0 px-4 pt-3">
+        <div className={cx('mx-auto flex max-w-lg flex-col gap-2', !driveReady && 'flex-col-reverse')}>
+          <Button
+            variant={driveReady ? 'primary' : 'neutral'}
+            size={driveReady ? 'lg' : 'md'}
+            block
+            icon={CloudUpload}
+            disabled={saving}
+            onClick={() => finish(true)}
+          >
+            {saving ? 'Enregistrement…' : 'Terminer & Synchroniser sur Google Drive'}
+          </Button>
+          <Button
+            variant={driveReady ? 'neutral' : 'primary'}
+            size={driveReady ? 'md' : 'lg'}
+            block
+            disabled={saving}
+            onClick={() => finish(false)}
+          >
+            Terminer (sauvegarde locale uniquement)
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 };
