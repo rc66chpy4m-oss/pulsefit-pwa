@@ -342,6 +342,7 @@ function renderMuscleGlow(
       case 'calves': return [midpoint(pose.kneeR, pose.ankleR), 10];
       case 'ankles': return [pose.ankleR, 9];
       case 'wrists': return [pose.wristR, 9];
+      case 'forearms': return [midpoint(pose.elbowR, pose.wristR), 9];
     }
   };
 

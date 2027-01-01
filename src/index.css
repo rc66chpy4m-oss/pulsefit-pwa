@@ -310,6 +310,113 @@
   animation: pf-fade-out 200ms ease-in forwards;
 }
 
+/* ---------- Tutorial figure (src/rig) ---------- */
+
+.fig-floor {
+  fill: rgb(var(--fig-ground));
+  stroke: rgb(var(--fig-ground));
+  stroke-width: 6;
+  stroke-linejoin: round;
+}
+
+.fig-shadow {
+  fill: rgb(0 0 0 / 0.22);
+}
+
+:root[data-theme='light'] .fig-shadow {
+  fill: rgb(30 40 70 / 0.12);
+}
+
+/* The outline in the stage color separates overlapping limbs; it is painted under the fill */
+.fig-base,
+.fig-gear,
+.fig-weight {
+  stroke: rgb(var(--fig-stage));
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.fig-base {
+  fill: rgb(var(--fig-body-far));
+}
+
+.fig-near {
+  fill: rgb(var(--fig-body));
+}
+
+.fig-shorts {
+  fill: rgb(var(--fig-shorts));
+}
+
+.fig-muscle {
+  fill: rgb(var(--fig-muscle));
+}
+
+.fig-muscle-2 {
+  fill: rgb(var(--fig-muscle-2));
+}
+
+.fig-gear,
+.fig-handle {
+  fill: rgb(var(--fig-gear));
+}
+
+.fig-weight {
+  fill: rgb(var(--fig-weight));
+}
+
+.fig-align,
+.fig-trace,
+.fig-arc {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fig-align {
+  stroke: rgb(var(--c-ok));
+  stroke-width: 1.6;
+  stroke-dasharray: 1 5;
+}
+
+.fig-trace {
+  stroke: rgb(var(--c-ink-3));
+  stroke-width: 1.6;
+  stroke-dasharray: 1 4.5;
+}
+
+.fig-arc {
+  stroke: rgb(var(--c-ok));
+  stroke-width: 2;
+}
+
+.fig-hair {
+  fill: rgb(var(--fig-shorts));
+}
+
+.fig-fault-ring {
+  fill: rgb(var(--c-danger) / 0.14);
+  stroke: rgb(var(--c-danger));
+  stroke-width: 2;
+}
+
+.fig-fault-pulse {
+  fill: rgb(var(--c-danger) / 0.3);
+  animation: pf-pulse 1.6s ease-out infinite;
+}
+
+@keyframes pf-pulse {
+  from {
+    opacity: 1;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

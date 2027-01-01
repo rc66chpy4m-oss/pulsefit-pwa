@@ -40,7 +40,7 @@ import { Stepper } from '../ui/Controls';
 import { Card, ProgressBar, Stat } from '../ui/Layout';
 import { AlertDialog, DialogAction } from '../ui/Sheet';
 import { Toast } from '../ui/Toast';
-import { ExerciseDiagram } from './ExerciseDiagram';
+import { ExercisePreview } from './ExercisePlayer';
 import { HoldTimer, RestTimer } from './WorkoutTimers';
 
 const ExerciseTutorialModal = lazyView(() =>
@@ -488,7 +488,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
             </Button>
           </div>
 
-          <ExerciseDiagram exerciseId={currentDef.id} compact className="mt-3.5" />
+          <ExercisePreview exerciseId={currentDef.id} className="mt-3.5" />
 
           <ol className="mt-4 flex gap-1.5" aria-label="Séries">
             {Array.from({ length: currentItem.sets }, (_, i) => {

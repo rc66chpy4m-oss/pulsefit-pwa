@@ -209,6 +209,7 @@ export type MuscleZone =
   | 'shoulders'
   | 'triceps'
   | 'biceps'
+  | 'forearms'
   | 'upper_back'
   | 'lats'
   | 'lower_back'

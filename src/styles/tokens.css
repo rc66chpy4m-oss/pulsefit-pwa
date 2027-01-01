@@ -47,13 +47,14 @@
 
   /* Tutorial figure */
   --fig-stage: 15 17 22;
-  --fig-body: 226 230 238;
-  --fig-body-far: 104 112 128;
-  --fig-muscle: 46 205 236;
-  --fig-muscle-2: 92 132 214;
-  --fig-gear: 148 156 172;
-  --fig-gear-dark: 74 81 96;
-  --fig-ground: 58 63 76;
+  --fig-body: 214 219 229;
+  --fig-body-far: 112 120 137;
+  --fig-shorts: 60 67 83;
+  --fig-muscle: 14 182 222;
+  --fig-muscle-2: 104 146 224;
+  --fig-gear: 150 158 174;
+  --fig-weight: 84 92 109;
+  --fig-ground: 36 40 50;
 }
 
 :root[data-theme='light'] {
@@ -88,12 +89,13 @@
   --shadow-sheet: 0 -12px 48px rgb(16 20 34 / 0.18);
   --scrim: rgb(16 20 34 / 0.4);
 
-  --fig-stage: 247 248 250;
-  --fig-body: 70 77 92;
-  --fig-body-far: 172 178 190;
-  --fig-muscle: 0 158 192;
-  --fig-muscle-2: 94 128 214;
-  --fig-gear: 112 120 136;
-  --fig-gear-dark: 168 174 186;
-  --fig-ground: 200 204 213;
+  --fig-stage: 249 250 252;
+  --fig-body: 176 184 198;
+  --fig-body-far: 212 217 226;
+  --fig-shorts: 82 91 110;
+  --fig-muscle: 0 150 190;
+  --fig-muscle-2: 88 128 218;
+  --fig-gear: 120 128 145;
+  --fig-weight: 66 74 92;
+  --fig-ground: 230 233 239;
 }

@@ -14,6 +14,7 @@ export default {
         track: channel('track'),
         thumb: channel('thumb'),
         line: channel('line'),
+        stage: 'rgb(var(--fig-stage) / <alpha-value>)',
         ink: { DEFAULT: channel('ink'), 2: channel('ink-2'), 3: channel('ink-3') },
         accent: { DEFAULT: channel('accent'), ink: channel('accent-ink'), on: channel('on-accent') },
         ok: { DEFAULT: channel('ok'), ink: channel('ok-ink'), on: channel('on-ok') },
