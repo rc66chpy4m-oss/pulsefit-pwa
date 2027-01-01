@@ -2,8 +2,9 @@ import type { ExerciseDefinition } from '../../types';
 import { buildMovement } from '../movement';
 import type { MoveSpec, Movement } from '../types';
 import { PRESS } from './press';
+import { PULL_MOVES } from './pull';
 
-export const SPECS: Record<string, MoveSpec> = { ...PRESS };
+export const SPECS: Record<string, MoveSpec> = { ...PRESS, ...PULL_MOVES };
 
 const built = new Map<string, Movement>();
 
