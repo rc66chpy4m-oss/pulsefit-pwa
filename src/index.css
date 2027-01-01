@@ -1,63 +1,328 @@
+@import './styles/tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: dark;
-  --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
-  --sal: env(safe-area-inset-left, 0px);
-  --sar: env(safe-area-inset-right, 0px);
+@layer base {
+  html,
+  body {
+    background-color: rgb(var(--c-bg));
+    color: rgb(var(--c-ink));
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Inter,
+      'Segoe UI', system-ui, sans-serif;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  button,
+  a,
+  label,
+  summary {
+    touch-action: manipulation;
+  }
+
+  /* 16px minimum stops iOS Safari from zooming when a field gets focus */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--c-accent));
+    outline-offset: 2px;
+  }
+
+  [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+
+  ::selection {
+    background-color: rgb(var(--c-accent) / 0.3);
+  }
 }
 
-html,
-body {
-  background-color: #0f111a;
-  color: #f1f5f9;
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
-  -webkit-tap-highlight-color: transparent;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', Inter,
-    system-ui, sans-serif;
+@layer components {
+  .hairline {
+    border: 1px solid rgb(var(--c-line) / var(--line-alpha));
+  }
+
+  .hairline-t {
+    border-top: 1px solid rgb(var(--c-line) / var(--line-alpha));
+  }
+
+  .hairline-b {
+    border-bottom: 1px solid rgb(var(--c-line) / var(--line-alpha));
+  }
+
+  .divide-hairline > * + * {
+    border-top: 1px solid rgb(var(--c-line) / var(--line-alpha));
+  }
+
+  /* Translucent bars: header, tab bar, pinned workout controls */
+  .bar-glass {
+    background-color: rgb(var(--c-bg) / 0.78);
+    -webkit-backdrop-filter: saturate(1.6) blur(20px);
+    backdrop-filter: saturate(1.6) blur(20px);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bar-glass {
+      background-color: rgb(var(--c-bg) / 0.97);
+    }
+  }
+
+  /* Tactile press, transform only */
+  .press {
+    transition: transform var(--dur-micro) var(--ease-glide),
+      background-color var(--dur-micro) ease-out, color var(--dur-micro) ease-out,
+      border-color var(--dur-micro) ease-out, opacity var(--dur-micro) ease-out;
+  }
+
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .press-soft:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  /* Keeps a compact control visually small with a 44px touch area */
+  .hit-44 {
+    position: relative;
+  }
+
+  .hit-44::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
+  .field {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    border: 1px solid rgb(var(--c-line) / var(--line-strong-alpha));
+    background-color: rgb(var(--c-raised) / 0.6);
+    padding: 0 14px;
+    text-overflow: ellipsis;
+    color: rgb(var(--c-ink));
+    transition: border-color var(--dur-micro) ease-out, background-color var(--dur-micro) ease-out;
+  }
+
+  .field::placeholder {
+    color: rgb(var(--c-ink-3));
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: rgb(var(--c-accent));
+    background-color: rgb(var(--c-surface));
+  }
+
+  /* Long lists: skip layout and paint for rows that are off screen */
+  .row-lazy {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 84px;
+  }
+
+  .scroll-x {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .scroll-x::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-#root {
-  min-height: 100dvh;
-  overflow-x: hidden;
+@layer utilities {
+  .safe-top {
+    padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  }
+
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .anim-view {
+    animation: pf-view-in var(--dur-std) var(--ease-glide) backwards;
+  }
+
+  .anim-pop {
+    animation: pf-pop-in var(--dur-std) var(--ease-glide) backwards;
+  }
+
+  /* Short stagger on the first items only, so lists never feel slow */
+  .stagger > * {
+    animation: pf-view-in var(--dur-std) var(--ease-glide) backwards;
+  }
+
+  .stagger > :nth-child(2) {
+    animation-delay: 30ms;
+  }
+
+  .stagger > :nth-child(3) {
+    animation-delay: 60ms;
+  }
+
+  .stagger > :nth-child(4) {
+    animation-delay: 90ms;
+  }
+
+  .stagger > :nth-child(n + 5) {
+    animation-delay: 110ms;
+  }
 }
 
-.safe-top {
-  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+@keyframes pf-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
-.safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+@keyframes pf-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 
-/* Scrollbars discrets sur mobile */
-::-webkit-scrollbar {
-  width: 0px;
-  height: 0px;
-}
-
-@keyframes fadeSlideUp {
+@keyframes pf-fade-in {
   from {
     opacity: 0;
   }
+}
+
+@keyframes pf-fade-out {
   to {
-    opacity: 1;
+    opacity: 0;
   }
 }
 
-.animate-fade-up {
-  animation: fadeSlideUp 0.2s ease-out;
+@keyframes pf-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
 }
 
-/* Tactile iOS-friendly inputs */
-input[type='number'],
-input[type='text'],
-input[type='date'],
-textarea,
-select {
-  font-size: 16px; /* empêche le zoom auto iOS Safari */
+/* No "from": the exit continues from wherever a drag left the sheet */
+@keyframes pf-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes pf-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+@keyframes pf-dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes pf-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+.scrim {
+  background-color: var(--scrim);
+  animation: pf-fade-in var(--dur-std) ease-out backwards;
+}
+
+.scrim[data-state='closed'] {
+  animation: pf-fade-out 220ms ease-in forwards;
+}
+
+.sheet-panel {
+  animation: pf-sheet-in var(--dur-sheet) var(--ease-glide) backwards;
+  will-change: transform;
+}
+
+.sheet-panel[data-state='closed'] {
+  animation: pf-sheet-out 240ms var(--ease-exit) forwards;
+}
+
+.dialog-panel {
+  animation: pf-dialog-in var(--dur-std) var(--ease-glide) backwards;
+}
+
+.dialog-panel[data-state='closed'] {
+  animation: pf-dialog-out 180ms var(--ease-exit) forwards;
+}
+
+@media (min-width: 640px) {
+  .sheet-panel {
+    animation: pf-dialog-in var(--dur-sheet) var(--ease-glide) backwards;
+  }
+
+  .sheet-panel[data-state='closed'] {
+    animation: pf-dialog-out 200ms var(--ease-exit) forwards;
+  }
+}
+
+.toast {
+  animation: pf-toast-in var(--dur-std) var(--ease-glide) backwards;
+}
+
+.toast[data-state='closed'] {
+  animation: pf-fade-out 200ms ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .press:active:not(:disabled),
+  .press-soft:active:not(:disabled) {
+    transform: none;
+  }
 }

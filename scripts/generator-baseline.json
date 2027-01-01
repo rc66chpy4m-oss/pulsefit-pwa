@@ -1,0 +1,20 @@
+{
+  "profiles": 43200,
+  "groups": {
+    "none": "c44af7ebeed654a71215b535",
+    "chair": "f5afce6bf351241143b42bb8",
+    "table": "37bd0fe7454d020f13277330",
+    "towel": "7b9f5bb4850ba65695ebe916",
+    "pullup_bar": "e5dbb74addd6da309297b5d8",
+    "dip_bars": "0dcec36d9a2752be511aa929",
+    "rings": "f7acb93c7f7e81dadcf00968",
+    "dumbbells": "037333367c67dbb6a322eb86",
+    "dumbbells+bench": "4aa18693043aa1992259f8a4",
+    "dumbbells+chair": "9cc339077b7b66f66b0f8d25",
+    "bands": "c7f1ddca427ea51dcfbec40d",
+    "kettlebell": "8479b748a771537fe12a05cd",
+    "barbell+bench": "10d1ac171ae726b095b5f772",
+    "pullup_bar+bands": "80664a7b929cce6a2a4f766a",
+    "chair+table+towel+pullup_bar+dip_bars+rings+dumbbells+kettlebell+bench+barbell+bands+mat": "ecc7d3ffed74b9288ba975db"
+  }
+}

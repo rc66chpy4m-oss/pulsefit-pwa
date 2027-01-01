@@ -1,4 +1,5 @@
 import { getExerciseById } from '../data/exercises';
+import { localDayOfIso, toLocalDateKey } from '../lib/dates';
 import {
   AppData,
   CompletedWorkout,
@@ -125,29 +126,18 @@ export function applyProgressiveOverload(
  */
 export function computeStreakDays(history: CompletedWorkout[]): number {
   if (history.length === 0) return 0;
-  const uniqueDates = new Set(history.map((w) => w.date.slice(0, 10)));
-  const sorted = Array.from(uniqueDates).sort().reverse();
+  const trainedDays = new Set(history.map((w) => localDayOfIso(w.date)));
 
-  const today = new Date();
-  const toIso = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-  const todayStr = toIso(today);
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const yesterdayStr = toIso(yesterday);
-
-  if (!uniqueDates.has(todayStr) && !uniqueDates.has(yesterdayStr)) {
-    return 0;
-  }
+  // Une séance hier suffit à garder la série vivante tant que la journée n'est pas finie
+  const cursor = new Date();
+  if (!trainedDays.has(toLocalDateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
 
   let streak = 0;
-  const cursor = new Date(uniqueDates.has(todayStr) ? today : yesterday);
-  while (uniqueDates.has(toIso(cursor))) {
+  while (trainedDays.has(toLocalDateKey(cursor))) {
     streak += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
-  return Math.max(streak, sorted.length > 0 && (uniqueDates.has(todayStr) || uniqueDates.has(yesterdayStr)) ? streak : 0);
+  return streak;
 }
 
 /**
