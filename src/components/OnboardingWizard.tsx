@@ -85,8 +85,13 @@ const EQUIPMENT_OPTIONS: Array<{ id: EquipmentItem; label: string }> = [
   { id: 'table', label: 'Table robuste (rowing inversé)' },
   { id: 'towel', label: 'Serviette' },
   { id: 'pullup_bar', label: 'Barre de traction' },
+  { id: 'dip_bars', label: 'Barres parallèles / Dips' },
+  { id: 'rings', label: 'Anneaux / TRX' },
   { id: 'dumbbells', label: 'Haltères légers / réglables' },
   { id: 'bands', label: 'Élastiques' },
+  { id: 'kettlebell', label: 'Kettlebell' },
+  { id: 'bench', label: 'Banc de musculation' },
+  { id: 'barbell', label: 'Barre chargée / Rack' },
   { id: 'mat', label: 'Tapis de sol' },
 ];
 

@@ -229,6 +229,57 @@ function renderProps(propsList: SceneProp[], pose: ArticulatedPose, subtle = fal
           <line x1="248" y1="30" x2="248" y2="10" stroke="#475569" strokeWidth="4" />
         </g>
       )}
+      {propsList.includes('dip_bars') && (
+        <g>
+          <line x1="126" y1="98" x2="126" y2="166" stroke="#64748b" strokeWidth="5.5" strokeLinecap="round" />
+          <line x1="214" y1="98" x2="214" y2="166" stroke="#64748b" strokeWidth="5.5" strokeLinecap="round" />
+          <line x1="112" y1="98" x2="228" y2="98" stroke="#94a3b8" strokeWidth="7" strokeLinecap="round" />
+          <line x1="108" y1="166" x2="232" y2="166" stroke="#475569" strokeWidth="5" strokeLinecap="round" />
+        </g>
+      )}
+      {propsList.includes('rings') && (
+        <g>
+          <line x1={pose.wristL[0]} y1="8" x2={pose.wristL[0]} y2={pose.wristL[1] - 7} stroke="#64748b" strokeWidth="3" />
+          <line x1={pose.wristR[0]} y1="8" x2={pose.wristR[0]} y2={pose.wristR[1] - 7} stroke="#64748b" strokeWidth="3" />
+          <circle cx={pose.wristL[0]} cy={pose.wristL[1]} r="9" fill="none" stroke="#94a3b8" strokeWidth="3.5" />
+          <circle cx={pose.wristR[0]} cy={pose.wristR[1]} r="9" fill="none" stroke="#34d399" strokeWidth="3.5" />
+        </g>
+      )}
+      {propsList.includes('bench') && (
+        <g>
+          <rect x="78" y="114" width="166" height="12" rx="4" fill="#475569" />
+          <line x1="96" y1="126" x2="96" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+          <line x1="226" y1="126" x2="226" y2="166" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+        </g>
+      )}
+      {propsList.includes('dumbbells') && (
+        <g>
+          {/* Back hand dumbbell */}
+          <rect x={pose.wristL[0] - 8} y={pose.wristL[1] - 5} width="16" height="10" rx="3" fill="#475569" stroke="#94a3b8" strokeWidth="1.2" />
+          {/* Front hand dumbbell */}
+          <rect x={pose.wristR[0] - 9} y={pose.wristR[1] - 6} width="18" height="12" rx="3" fill="#334155" stroke="#34d399" strokeWidth="1.6" />
+          <circle cx={pose.wristR[0] - 5} cy={pose.wristR[1]} r="3" fill="#64748b" />
+          <circle cx={pose.wristR[0] + 5} cy={pose.wristR[1]} r="3" fill="#64748b" />
+        </g>
+      )}
+      {propsList.includes('kettlebell') && (
+        <g>
+          <circle cx={pose.wristR[0]} cy={pose.wristR[1] + 9} r="8.5" fill="#1e293b" stroke="#34d399" strokeWidth="2.2" />
+          <path
+            d={`M${pose.wristR[0] - 5},${pose.wristR[1] + 2} A5 5 0 0 1 ${pose.wristR[0] + 5},${pose.wristR[1] + 2}`}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth="2.5"
+          />
+        </g>
+      )}
+      {propsList.includes('barbell') && (
+        <g>
+          <line x1={pose.wristR[0] - 18} y1={pose.wristR[1]} x2={pose.wristR[0] + 18} y2={pose.wristR[1]} stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
+          <circle cx={pose.wristR[0]} cy={pose.wristR[1]} r="14" fill="#1e293b" fillOpacity="0.88" stroke="#34d399" strokeWidth="2.5" />
+          <circle cx={pose.wristR[0]} cy={pose.wristR[1]} r="4" fill="#64748b" />
+        </g>
+      )}
       {propsList.includes('doorframe') && (
         <g>
           <rect x="198" y="18" width="14" height="148" rx="3" fill="#475569" />

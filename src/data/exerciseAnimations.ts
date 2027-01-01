@@ -11,6 +11,7 @@ import {
   ThirdAngleMode,
   Vec2,
 } from '../types';
+import { EQUIPMENT_ANIMATIONS } from './exerciseAnimationsEquipment';
 
 interface CameraMetaEntry {
   frontVariant: FrontAnimVariant;
@@ -2215,6 +2216,7 @@ export const EXERCISE_ANIMATIONS: Record<string, ExerciseAnimationSpec> = {
       highlightNote: 'Idéal en soirée pour faire redescendre le système nerveux.',
     }
   ),
+  ...EQUIPMENT_ANIMATIONS,
 };
 
 export function getExerciseAnimation(exerciseId: string): ExerciseAnimationSpec {

@@ -45,7 +45,12 @@ export type EquipmentItem =
   | 'table'
   | 'towel'
   | 'pullup_bar'
+  | 'dip_bars'
+  | 'rings'
   | 'dumbbells'
+  | 'kettlebell'
+  | 'bench'
+  | 'barbell'
   | 'bands'
   | 'mat';
 export type SpaceAvailable = 'small_room' | 'living_room' | 'large_outdoor';
@@ -229,6 +234,12 @@ export type SceneProp =
   | 'chair_right'
   | 'table_over'
   | 'pullup_bar'
+  | 'dip_bars'
+  | 'rings'
+  | 'dumbbells'
+  | 'kettlebell'
+  | 'barbell'
+  | 'bench'
   | 'doorframe'
   | 'towel_feet'
   | 'band_hands';

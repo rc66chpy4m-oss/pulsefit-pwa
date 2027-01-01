@@ -1,4 +1,5 @@
 import { ExerciseDefinition } from '../types';
+import { EQUIPMENT_EXERCISES } from './exercisesEquipment';
 
 export const EXERCISES: ExerciseDefinition[] = [
   // =========================
@@ -1591,6 +1592,7 @@ export const EXERCISES: ExerciseDefinition[] = [
     ],
     diagramKey: 'child_pose',
   },
+  ...EQUIPMENT_EXERCISES,
 ];
 
 export const EXERCISE_MAP: Record<string, ExerciseDefinition> = Object.fromEntries(

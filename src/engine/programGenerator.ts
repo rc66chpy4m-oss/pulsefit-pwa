@@ -110,9 +110,18 @@ function getSafeVariant(exId: string, profile: UserProfile): ExerciseDefinition 
 function selectPushExercise(profile: UserProfile, bm: BenchmarkEntry): ExerciseDefinition {
   const variant = bm.pushupsVariant;
   const max = bm.pushupsMax;
+  const eq = profile.equipment;
   let candidateId = 'standard_pushup';
 
-  if (variant === 'wall' || (variant === 'unknown' && profile.experienceLevel === 'never')) {
+  if (eq.includes('barbell') && eq.includes('bench') && profile.experienceLevel !== 'never' && (profile.goal === 'strength' || profile.goal === 'muscle')) {
+    candidateId = 'bb_bench_press';
+  } else if (eq.includes('dumbbells') && eq.includes('bench') && (profile.goal === 'muscle' || profile.goal === 'strength')) {
+    candidateId = 'db_bench_press';
+  } else if (eq.includes('rings') && max >= 15 && !profile.sensitiveJoints.includes('shoulders')) {
+    candidateId = 'ring_pushup';
+  } else if (eq.includes('bands') && max >= 12 && variant !== 'wall' && variant !== 'incline') {
+    candidateId = 'band_pushup';
+  } else if (variant === 'wall' || (variant === 'unknown' && profile.experienceLevel === 'never')) {
     candidateId = max >= 15 ? 'incline_pushup' : 'wall_pushup';
   } else if (variant === 'incline') {
     candidateId = max >= 15 ? 'knee_pushup' : 'incline_pushup';
@@ -145,7 +154,30 @@ function selectSecondaryPushExercise(
   primaryId: string,
   bm: BenchmarkEntry
 ): ExerciseDefinition {
-  if (profile.equipment.includes('chair') && !profile.sensitiveJoints.includes('shoulders') && primaryId !== 'chair_dips') {
+  const eq = profile.equipment;
+  const shouldersOk = !profile.sensitiveJoints.includes('shoulders');
+
+  if (eq.includes('rings') && shouldersOk && bm.pushupsMax >= 18 && primaryId !== 'ring_dips') {
+    return getSafeVariant('ring_dips', profile);
+  }
+  if (eq.includes('dip_bars') && shouldersOk) {
+    const dipsId = profile.goal === 'muscle' ? 'chest_lean_dips' : 'parallel_bar_dips';
+    if (primaryId !== dipsId) return getSafeVariant(dipsId, profile);
+  }
+  if (eq.includes('dumbbells') && eq.includes('bench') && primaryId !== 'db_incline_press') {
+    return getSafeVariant('db_incline_press', profile);
+  }
+  if (eq.includes('dumbbells')) {
+    const dbId = profile.goal === 'strength' ? 'db_overhead_press' : 'db_floor_press';
+    if (primaryId !== dbId) return getSafeVariant(dbId, profile);
+  }
+  if (eq.includes('kettlebell') && primaryId !== 'kb_clean_press') {
+    return getSafeVariant('kb_clean_press', profile);
+  }
+  if (eq.includes('bands') && primaryId !== 'band_tricep_pushdown') {
+    return getSafeVariant('band_tricep_pushdown', profile);
+  }
+  if (eq.includes('chair') && shouldersOk && primaryId !== 'chair_dips') {
     return getSafeVariant('chair_dips', profile);
   }
   if (bm.pushupsMax >= 15 && bm.pushupsVariant !== 'wall' && bm.pushupsVariant !== 'incline' && primaryId !== 'pike_pushup') {
@@ -157,17 +189,33 @@ function selectSecondaryPushExercise(
 
 function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): ExerciseDefinition[] {
   const list: ExerciseDefinition[] = [];
-  const hasBar = profile.equipment.includes('pullup_bar') && bm.pullupsMax !== null;
-  const hasTable = profile.equipment.includes('table');
-  const hasBands = profile.equipment.includes('bands');
-  const hasTowel = profile.equipment.includes('towel');
+  const eq = profile.equipment;
+  const hasBar = eq.includes('pullup_bar');
+  const hasRings = eq.includes('rings');
+  const hasDumbbells = eq.includes('dumbbells');
+  const hasTable = eq.includes('table');
+  const hasBands = eq.includes('bands');
+  const hasTowel = eq.includes('towel');
+  const pullMax = bm.pullupsMax ?? 0;
 
-  if (hasBar && (bm.pullupsMax ?? 0) >= 1) {
-    const id =
-      profile.skillGoal === '10_pullups' || (bm.pullupsMax ?? 0) >= 5
-        ? 'pullup_pronated'
-        : 'chinup_supinated';
+  if (hasBar && pullMax >= 1) {
+    let id = 'chinup_supinated';
+    if (profile.skillGoal === '10_pullups' && pullMax >= 6 && !profile.sensitiveJoints.includes('shoulders')) {
+      id = 'wide_grip_pullup';
+    } else if (pullMax >= 5) {
+      id = profile.sensitiveJoints.includes('shoulders') ? 'neutral_grip_pullup' : 'pullup_pronated';
+    } else if (pullMax >= 3) {
+      id = 'neutral_grip_pullup';
+    }
     list.push(getSafeVariant(id, profile));
+  } else if (hasBar && hasBands) {
+    list.push(getSafeVariant('band_assisted_pullup', profile));
+  } else if (hasBar) {
+    list.push(getSafeVariant(profile.experienceLevel === 'never' ? 'australian_pullup' : 'negative_pullup', profile));
+  } else if (hasRings) {
+    list.push(getSafeVariant('ring_row', profile));
+  } else if (hasDumbbells) {
+    list.push(getSafeVariant(profile.sensitiveJoints.includes('lower_back') ? 'db_one_arm_row' : 'db_bent_over_row', profile));
   } else if (hasTable) {
     list.push(getSafeVariant('table_inverted_row', profile));
   } else if (hasTowel) {
@@ -177,8 +225,12 @@ function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): Exercise
   }
 
   // Exercice de tirage / posture complémentaire
-  if (hasBands) {
-    list.push(getSafeVariant('band_pull_apart', profile));
+  if (hasRings && !list.some((e) => e.id === 'ring_face_pull')) {
+    list.push(getSafeVariant('ring_face_pull', profile));
+  } else if (hasBands) {
+    list.push(getSafeVariant(profile.sittingHoursPerDay === 'over_7h' ? 'band_face_pull' : 'band_seated_row', profile));
+  } else if (hasDumbbells && !list.some((e) => e.id === 'db_one_arm_row')) {
+    list.push(getSafeVariant('db_one_arm_row', profile));
   } else if (profile.sittingHoursPerDay === 'over_7h' || profile.dailyActivity === 'sedentary') {
     list.push(getSafeVariant('wall_angel', profile));
   } else if (profile.spaceAvailable !== 'small_room') {
@@ -188,7 +240,7 @@ function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): Exercise
   }
 
   // Renfort posture supplémentaire si très assis
-  if (profile.sittingHoursPerDay === 'over_7h' && !list.some((e) => e.id === 'wyt_floor')) {
+  if (profile.sittingHoursPerDay === 'over_7h' && !list.some((e) => e.id === 'wyt_floor' || e.id === 'band_face_pull' || e.id === 'ring_face_pull')) {
     list.push(getSafeVariant('wyt_floor', profile));
   }
 
@@ -198,14 +250,25 @@ function selectPullExercises(profile: UserProfile, bm: BenchmarkEntry): Exercise
 
 function selectLegExercises(profile: UserProfile, bm: BenchmarkEntry): ExerciseDefinition[] {
   const result: ExerciseDefinition[] = [];
+  const eq = profile.equipment;
   const kneesSensitive = profile.sensitiveJoints.includes('knees');
+  const backSensitive = profile.sensitiveJoints.includes('lower_back');
 
   if (kneesSensitive) {
+    if (eq.includes('dumbbells') && !backSensitive) {
+      result.push(getSafeVariant('db_rdl', profile));
+    }
     result.push(getSafeVariant(bm.squatsMax >= 25 ? 'single_leg_glute_bridge' : 'glute_bridge', profile));
     result.push(getSafeVariant('standing_calf_raise', profile));
     result.push(getSafeVariant('bodyweight_squat', profile));
   } else {
-    if (profile.goal === 'explosive' && !profile.silentMode) {
+    if (eq.includes('barbell') && !backSensitive) {
+      result.push(getSafeVariant('bb_back_squat', profile));
+    } else if (eq.includes('kettlebell')) {
+      result.push(getSafeVariant('kb_goblet_squat', profile));
+    } else if (eq.includes('dumbbells')) {
+      result.push(getSafeVariant('db_goblet_squat', profile));
+    } else if (profile.goal === 'explosive' && !profile.silentMode) {
       result.push(getSafeVariant('jump_squat', profile));
     } else if (profile.skillGoal === 'pistol_squat' && bm.squatsMax >= 30) {
       result.push(getSafeVariant('assisted_pistol_squat', profile));
@@ -215,7 +278,15 @@ function selectLegExercises(profile: UserProfile, bm: BenchmarkEntry): ExerciseD
       result.push(getSafeVariant('bodyweight_squat', profile));
     }
 
-    if (profile.equipment.includes('chair') && bm.squatsMax >= 25) {
+    if (eq.includes('barbell') && !backSensitive && (profile.goal === 'strength' || profile.goal === 'muscle')) {
+      result.push(getSafeVariant('bb_deadlift', profile));
+    } else if (eq.includes('kettlebell') && !backSensitive) {
+      result.push(getSafeVariant('kb_swing', profile));
+    } else if (eq.includes('dumbbells') && eq.includes('chair') && bm.squatsMax >= 20) {
+      result.push(getSafeVariant('db_bulgarian_squat', profile));
+    } else if (eq.includes('dumbbells') && !backSensitive) {
+      result.push(getSafeVariant('db_rdl', profile));
+    } else if (eq.includes('chair') && bm.squatsMax >= 25) {
       result.push(getSafeVariant('bulgarian_split_squat', profile));
     } else if (profile.goal === 'explosive' && !profile.silentMode) {
       result.push(getSafeVariant('jump_lunge', profile));
@@ -232,9 +303,17 @@ function selectLegExercises(profile: UserProfile, bm: BenchmarkEntry): ExerciseD
 
 function selectCoreAndCardioExercises(profile: UserProfile, bm: BenchmarkEntry): ExerciseDefinition[] {
   const result: ExerciseDefinition[] = [];
+  const eq = profile.equipment;
+  const backSensitive = profile.sensitiveJoints.includes('lower_back');
 
-  if (profile.skillGoal === 'l_sit' && bm.plankMaxSec >= 60) {
+  if (profile.skillGoal === 'l_sit' && eq.includes('dip_bars') && bm.plankMaxSec >= 45) {
+    result.push(getSafeVariant('parallel_bar_lsit', profile));
+  } else if (profile.skillGoal === 'l_sit' && bm.plankMaxSec >= 60) {
     result.push(getSafeVariant('tucked_l_sit', profile));
+  } else if (eq.includes('pullup_bar') && bm.plankMaxSec >= 55 && !backSensitive) {
+    result.push(getSafeVariant(bm.plankMaxSec >= 85 ? 'hanging_leg_raise' : 'hanging_knee_raise', profile));
+  } else if (eq.includes('dip_bars') && bm.plankMaxSec >= 40) {
+    result.push(getSafeVariant('parallel_bar_knee_raise', profile));
   } else if (bm.plankMaxSec >= 75) {
     result.push(getSafeVariant('hollow_body_hold', profile));
   } else if (bm.plankMaxSec >= 25) {
@@ -243,7 +322,13 @@ function selectCoreAndCardioExercises(profile: UserProfile, bm: BenchmarkEntry):
     result.push(getSafeVariant('dead_bug', profile));
   }
 
-  result.push(getSafeVariant('side_plank', profile));
+  if (eq.includes('bands')) {
+    result.push(getSafeVariant('band_pallof_press', profile));
+  } else if (eq.includes('dumbbells')) {
+    result.push(getSafeVariant('db_farmers_walk', profile));
+  } else {
+    result.push(getSafeVariant('side_plank', profile));
+  }
 
   if (profile.goal === 'fat_loss' || profile.goal === 'endurance' || profile.cardioLevel === 'hard') {
     if (!profile.silentMode && profile.cardioLevel !== 'hard') {
@@ -253,7 +338,7 @@ function selectCoreAndCardioExercises(profile: UserProfile, bm: BenchmarkEntry):
     }
   } else {
     result.push(
-      getSafeVariant(profile.sensitiveJoints.includes('lower_back') ? 'dead_bug' : 'leg_raises', profile)
+      getSafeVariant(backSensitive ? 'dead_bug' : 'leg_raises', profile)
     );
   }
 
@@ -286,16 +371,28 @@ function computeTargetValue(
 
   if (ex.category === 'push') {
     const rawPush = Math.max(4, bm.pushupsMax || 8);
-    if (['diamond_pushup', 'decline_pushup', 'pike_pushup'].includes(ex.id)) {
+    if (['bb_bench_press', 'db_bench_press', 'db_incline_press', 'db_floor_press', 'db_overhead_press', 'kb_clean_press'].includes(ex.id)) {
+      base = profile.goal === 'strength' ? 6 : profile.goal === 'endurance' ? 14 : 10;
+    } else if (['parallel_bar_dips', 'chest_lean_dips', 'ring_dips', 'straight_bar_dips', 'ring_pushup', 'band_pushup'].includes(ex.id)) {
+      base = Math.max(5, Math.round(rawPush * 0.55));
+    } else if (['diamond_pushup', 'decline_pushup', 'pike_pushup'].includes(ex.id)) {
       base = Math.round(rawPush * 0.55);
     } else if (ex.id === 'archer_pushup' || ex.id === 'pseudo_planche_pushup') {
       base = Math.max(4, Math.round(rawPush * 0.35));
+    } else if (['db_lateral_raise', 'db_overhead_tricep', 'band_tricep_pushdown'].includes(ex.id)) {
+      base = profile.goal === 'endurance' ? 16 : 12;
     } else {
       base = Math.round(rawPush * goalFactor);
     }
   } else if (ex.category === 'pull') {
-    if (ex.id === 'pullup_pronated' || ex.id === 'chinup_supinated') {
+    if (['pullup_pronated', 'chinup_supinated', 'neutral_grip_pullup', 'wide_grip_pullup', 'commando_pullup'].includes(ex.id)) {
       base = Math.max(2, Math.round((bm.pullupsMax || 3) * goalFactor));
+    } else if (ex.id === 'archer_pullup' || ex.id === 'muscle_up_bar') {
+      base = Math.max(2, Math.round((bm.pullupsMax || 4) * 0.35));
+    } else if (ex.id === 'negative_pullup') {
+      base = 5;
+    } else if (ex.id === 'band_assisted_pullup') {
+      base = 8;
     } else if (ex.isTimed) {
       base = 25;
     } else {
@@ -303,7 +400,11 @@ function computeTargetValue(
     }
   } else if (ex.category === 'legs') {
     const rawSq = Math.max(10, bm.squatsMax || 20);
-    if (ex.id === 'assisted_pistol_squat') base = Math.max(4, Math.round(rawSq * 0.2));
+    if (['bb_back_squat', 'bb_deadlift', 'db_goblet_squat', 'kb_goblet_squat', 'db_rdl', 'db_bulgarian_squat'].includes(ex.id)) {
+      base = profile.goal === 'strength' ? 6 : profile.goal === 'endurance' ? 14 : 10;
+    } else if (ex.id === 'kb_swing') {
+      base = profile.goal === 'strength' ? 12 : 16;
+    } else if (ex.id === 'assisted_pistol_squat') base = Math.max(4, Math.round(rawSq * 0.2));
     else if (ex.id === 'bulgarian_split_squat' || ex.id === 'single_leg_glute_bridge') {
       base = Math.max(6, Math.round(rawSq * 0.38));
     } else if (ex.id === 'wall_sit') base = Math.max(25, Math.min(75, Math.round(bm.plankMaxSec * 0.8)));
@@ -316,8 +417,12 @@ function computeTargetValue(
       base = Math.max(20, Math.round((bm.plankMaxSec || 40) * 0.55));
     } else if (ex.id === 'hollow_body_hold') {
       base = Math.max(15, Math.round((bm.plankMaxSec || 45) * 0.45));
-    } else if (ex.id === 'tucked_l_sit') {
+    } else if (ex.id === 'tucked_l_sit' || ex.id === 'parallel_bar_lsit') {
       base = 12;
+    } else if (ex.id === 'db_farmers_walk') {
+      base = 35;
+    } else if (ex.id === 'hanging_leg_raise' || ex.id === 'hanging_knee_raise' || ex.id === 'parallel_bar_knee_raise') {
+      base = profile.goal === 'endurance' ? 14 : 10;
     } else if (ex.isTimed) {
       base = 30;
     } else {

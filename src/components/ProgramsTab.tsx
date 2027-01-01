@@ -43,7 +43,32 @@ export const ProgramsTab: React.FC<ProgramsTabProps> = ({
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | ExerciseCategory>('all');
   const [onlySilent, setOnlySilent] = useState(false);
-  const [onlyBodyweight, setOnlyBodyweight] = useState(false);
+  const [equipFilter, setEquipFilter] = useState<
+    | 'all'
+    | 'bodyweight'
+    | 'pullup_bar'
+    | 'dip_bars'
+    | 'rings'
+    | 'dumbbells'
+    | 'bands'
+    | 'kettlebell'
+    | 'barbell_bench'
+  >('all');
+
+  const EQUIPMENT_BADGE_LABELS: Record<string, string> = {
+    chair: 'Chaise',
+    table: 'Table',
+    towel: 'Serviette',
+    pullup_bar: 'Barre traction',
+    dip_bars: 'Barres dips',
+    rings: 'Anneaux',
+    dumbbells: 'Haltères',
+    bands: 'Élastique',
+    kettlebell: 'Kettlebell',
+    bench: 'Banc',
+    barbell: 'Barre',
+    mat: 'Tapis',
+  };
 
   // Editor state
   const activeProgram = data.programs[0];
@@ -57,14 +82,23 @@ export const ProgramsTab: React.FC<ProgramsTabProps> = ({
     return EXERCISES.filter((ex) => {
       if (catFilter !== 'all' && ex.category !== catFilter) return false;
       if (onlySilent && !ex.silent) return false;
-      if (onlyBodyweight && ex.equipmentRequired.some((eq) => eq !== 'bodyweight')) return false;
+      if (equipFilter === 'bodyweight') {
+        if (ex.equipmentRequired.some((eq) => eq !== 'bodyweight')) return false;
+      } else if (equipFilter === 'barbell_bench') {
+        if (!ex.equipmentRequired.some((eq) => eq === 'barbell' || eq === 'bench')) return false;
+      } else if (equipFilter !== 'all') {
+        if (!ex.equipmentRequired.includes(equipFilter)) return false;
+      }
       if (!q) return true;
       return (
         ex.name.toLowerCase().includes(q) ||
-        ex.primaryMuscles.some((m) => m.toLowerCase().includes(q))
+        ex.primaryMuscles.some((m) => m.toLowerCase().includes(q)) ||
+        ex.equipmentRequired.some((eq) =>
+          (EQUIPMENT_BADGE_LABELS[eq] ?? '').toLowerCase().includes(q)
+        )
       );
     });
-  }, [search, catFilter, onlySilent, onlyBodyweight]);
+  }, [search, catFilter, onlySilent, equipFilter]);
 
   const editedSession =
     activeProgram?.sessions.find((s) => s.id === editSessionId) ??
@@ -279,59 +313,90 @@ export const ProgramsTab: React.FC<ProgramsTabProps> = ({
             ))}
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setOnlySilent((v) => !v)}
-              className={`flex min-h-[38px] items-center gap-1 rounded-full border px-3 text-xs font-semibold ${
+              className={`flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-xs font-semibold ${
                 onlySilent
                   ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
                   : 'border-slate-700 bg-[#161925] text-slate-400'
               }`}
             >
-              <VolumeX className="h-3.5 w-3.5" /> Silencieux uniquement
+              <VolumeX className="h-3.5 w-3.5" /> Silencieux
             </button>
-            <button
-              type="button"
-              onClick={() => setOnlyBodyweight((v) => !v)}
-              className={`flex min-h-[38px] items-center gap-1 rounded-full border px-3 text-xs font-semibold ${
-                onlyBodyweight
-                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                  : 'border-slate-700 bg-[#161925] text-slate-400'
-              }`}
-            >
-              <Dumbbell className="h-3.5 w-3.5" /> Sans matériel
-            </button>
+            {(
+              [
+                { id: 'all', label: 'Tout' },
+                { id: 'bodyweight', label: 'Sans matériel' },
+                { id: 'pullup_bar', label: 'Barre traction' },
+                { id: 'dip_bars', label: 'Dips' },
+                { id: 'rings', label: 'Anneaux/TRX' },
+                { id: 'dumbbells', label: 'Haltères' },
+                { id: 'bands', label: 'Élastiques' },
+                { id: 'kettlebell', label: 'Kettlebell' },
+                { id: 'barbell_bench', label: 'Barre/Banc' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setEquipFilter(opt.id)}
+                className={`flex min-h-[36px] items-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${
+                  equipFilter === opt.id
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                    : 'border-slate-700 bg-[#161925] text-slate-400'
+                }`}
+              >
+                {opt.id === 'bodyweight' && <Dumbbell className="h-3 w-3" />}
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <p className="text-xs text-slate-500">{filteredExercises.length} exercice(s) trouvé(s)</p>
 
           <div className="space-y-2">
-            {filteredExercises.map((ex) => (
-              <button
-                key={ex.id}
-                type="button"
-                onClick={() => setTutorialExId(ex.id)}
-                className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-slate-700/70 bg-[#161925] p-3.5 text-left active:scale-[0.99]"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-white">{ex.name}</p>
-                  <p className="truncate text-xs text-slate-400">
-                    {CATEGORY_LABELS[ex.category]} · {ex.primaryMuscles.join(', ')}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {ex.silent && (
-                    <span className="rounded-lg bg-emerald-500/15 p-1.5 text-emerald-400">
-                      <VolumeX className="h-3.5 w-3.5" />
+            {filteredExercises.map((ex) => {
+              const gear = ex.equipmentRequired.filter((eq) => eq !== 'bodyweight');
+              return (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => setTutorialExId(ex.id)}
+                  className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-2xl border border-slate-700/70 bg-[#161925] p-3.5 text-left active:scale-[0.99]"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-white">{ex.name}</p>
+                    <p className="truncate text-xs text-slate-400">
+                      {CATEGORY_LABELS[ex.category]} · {ex.primaryMuscles.join(', ')}
+                    </p>
+                    {gear.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {gear.map((eq) => (
+                          <span
+                            key={eq}
+                            className="rounded-md border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300"
+                          >
+                            {EQUIPMENT_BADGE_LABELS[eq] ?? eq}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {ex.silent && (
+                      <span className="rounded-lg bg-emerald-500/15 p-1.5 text-emerald-400">
+                        <VolumeX className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                    <span className="rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-cyan-300">
+                      N.{ex.difficulty}
                     </span>
-                  )}
-                  <span className="rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-cyan-300">
-                    N.{ex.difficulty}
-                  </span>
-                </div>
-              </button>
-            ))}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
