@@ -35,7 +35,7 @@ function returnFocus(opener: HTMLElement | null): void {
 const FOCUSABLE =
   'button:not([disabled]):not([tabindex="-1"]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
-function useOverlay(open: boolean, panelRef: React.RefObject<HTMLElement>, onClose: () => void): void {
+export function useOverlay(open: boolean, panelRef: React.RefObject<HTMLElement>, onClose: () => void): void {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 

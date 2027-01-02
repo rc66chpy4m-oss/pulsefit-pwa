@@ -153,6 +153,13 @@ export function parseHealthImport(rawInput: string): {
   return { entries, error: null };
 }
 
+/** From the address the iPhone app was opened with: pulsefit://?healthImport=… */
+export function readHealthImport(url: string): HealthMetricEntry[] {
+  const query = url.indexOf('?');
+  const raw = query < 0 ? null : new URLSearchParams(url.slice(query)).get('healthImport');
+  return raw ? parseHealthImport(raw).entries : [];
+}
+
 export function extractHealthImportFromUrl(): HealthMetricEntry[] {
   try {
     const params = new URLSearchParams(window.location.search);

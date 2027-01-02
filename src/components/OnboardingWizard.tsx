@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Cloud, CloudDownload, Info, Upload } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
 import { generateAdaptiveProgram } from '../engine/programGenerator';
-import { restoreFromGoogleDrive } from '../services/googleDrive';
+import { isDriveSupported, restoreFromGoogleDrive } from '../services/googleDrive';
 import { parseImportedJson } from '../services/storage';
 import { AppData, BenchmarkEntry, DAY_LABELS, UserProfile, WorkoutProgram, getTodayDateString } from '../types';
 import { Button, IconButton } from '../ui/Button';
@@ -306,9 +306,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <p className="text-title3 text-ink">Déjà un compte ?</p>
             <p className="mb-3 text-sub text-ink-2">Restaure ton profil en 1 clic.</p>
             <div className="flex flex-col gap-2">
-              <Button block icon={Cloud} disabled={isRestoring} onClick={handleGoogleConnectClick}>
-                {restoreStage === 'idle' ? 'Se connecter avec Google' : RESTORE_LABELS[restoreStage]}
-              </Button>
+              {isDriveSupported() && (
+                <Button block icon={Cloud} disabled={isRestoring} onClick={handleGoogleConnectClick}>
+                  {restoreStage === 'idle' ? 'Se connecter avec Google' : RESTORE_LABELS[restoreStage]}
+                </Button>
+              )}
               <Button
                 variant="plain"
                 size="sm"

@@ -8,6 +8,7 @@ import {
   getPhotoMilestones,
   isMonthlyBenchmarkDue,
 } from '../engine/progression';
+import { challengeExerciseId } from '../engine/maxTest';
 import { sessionMinutes } from '../engine/timing';
 import { ActiveWorkoutSnapshot } from '../services/activeWorkoutStore';
 import { AppData, DAY_LABELS, WorkoutSession, getTodayDayOfWeek } from '../types';
@@ -21,6 +22,8 @@ interface TodayTabProps {
   onDiscardWorkout: () => void;
   onStartSession: (programId: string, session: WorkoutSession) => void;
   onIncrementDailyChallenge: (delta: number) => void;
+  /** Camera outside a workout: choice of a max test, or straight to the daily challenge */
+  onOpenCamera: (start: 'menu' | 'challenge') => void;
   onOpenStatsTab: (openBenchmark?: boolean) => void;
   onOpenProgramsTab: () => void;
 }
@@ -54,6 +57,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
   onDiscardWorkout,
   onStartSession,
   onIncrementDailyChallenge,
+  onOpenCamera,
   onOpenStatsTab,
   onOpenProgramsTab,
 }) => {
@@ -253,6 +257,20 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                 </Button>
               ))}
             </div>
+            {challengeExerciseId(data) && (
+              <Button size="sm" variant="tinted" icon={Camera} block className="mt-2" onClick={() => onOpenCamera('challenge')}>
+                Compter avec la caméra IA
+              </Button>
+            )}
+          </Card>
+
+          <Card title="Caméra libre" icon={Camera}>
+            <p className="text-body text-ink-2">
+              Teste ton max de pompes, tractions, squats, dips ou gainage : la caméra compte et corrige ta posture.
+            </p>
+            <Button size="sm" block className="mt-3" onClick={() => onOpenCamera('menu')}>
+              Faire un Test Max
+            </Button>
           </Card>
 
           {tips.length > 0 && (

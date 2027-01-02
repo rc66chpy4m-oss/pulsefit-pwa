@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
 import { ThemePreference } from '../lib/theme';
+import { DRIVE_UNSUPPORTED, isDriveSupported } from '../services/googleDrive';
+import { isNative } from '../services/native';
 import { exportDataAsJsonFile, parseImportedJson } from '../services/storage';
 import { AppData, SyncMeta, SyncStatus } from '../types';
 import { Button } from '../ui/Button';
@@ -104,7 +106,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
-  const importSampleUrl = `${window.location.origin}${window.location.pathname}?healthImport=${encodeURIComponent(
+  const importSampleUrl = `${isNative() ? 'pulsefit://' : `${window.location.origin}${window.location.pathname}`}?healthImport=${encodeURIComponent(
     JSON.stringify({ date: '2026-12-31', steps: 8500, restingHeartRate: 60, activeCalories: 390 })
   )}`;
   const syncBadge = SYNC_BADGES[syncMeta.syncStatus];
@@ -173,75 +175,85 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
 
         <div className="space-y-5">
-          <Card title="Synchro Google Drive" icon={Cloud} trailing={<Badge tone={syncBadge.tone}>{syncBadge.label}</Badge>}>
-            <p className="text-body text-ink-2">
-              Tes données sont sauvegardées dans <code className="text-sub text-ink">sport_pwa_data.json</code> sur ton
-              propre Google Drive (scope minimal <code className="text-sub text-ink">drive.file</code>). Aucun serveur
-              tiers.
-            </p>
-
-            <label htmlFor="google-client-id" className="mb-1.5 mt-4 block text-sub font-medium text-ink-2">
-              GOOGLE_CLIENT_ID (OAuth 2.0 Web public)
-            </label>
-            <input
-              id="google-client-id"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={clientIdDraft}
-              onChange={(event) => setClientIdDraft(event.target.value)}
-              placeholder="xxxx.apps.googleusercontent.com"
-              className="field"
-            />
-
-            <div className="mt-3 flex flex-col gap-2">
-              <Button
-                variant="primary"
-                block
-                disabled={syncing}
-                onClick={handleSync}
-                icon={RefreshCw}
-                className={syncing ? '[&>svg]:motion-safe:animate-spin' : undefined}
-              >
-                Connecter & Synchroniser
-              </Button>
-              <Button block disabled={syncing} onClick={handleConnectOnly} icon={LogIn} aria-describedby="connect-only-hint">
-                Se connecter sans envoyer mes données
-              </Button>
-              <p id="connect-only-hint" className="mb-1 text-sub text-ink-2">
-                Ouvre ton compte Google sans rien envoyer. Si une sauvegarde existe, tu choisis de la charger ou non.
+          {!isDriveSupported() && (
+            <Card title="Synchro Google Drive" icon={Cloud}>
+              <p className="text-body text-ink-2">{DRIVE_UNSUPPORTED}</p>
+            </Card>
+          )}
+          {isDriveSupported() && (
+            <Card title="Synchro Google Drive" icon={Cloud} trailing={<Badge tone={syncBadge.tone}>{syncBadge.label}</Badge>}>
+              <p className="text-body text-ink-2">
+                Tes données sont sauvegardées dans <code className="text-sub text-ink">sport_pwa_data.json</code> sur ton
+                propre Google Drive (scope minimal <code className="text-sub text-ink">drive.file</code>). Aucun serveur
+                tiers.
               </p>
-              <Button
-                block
-                onClick={() => {
-                  onUpdateSettings({ googleClientId: clientIdDraft.trim() });
-                  notify('Google Client ID sauvegardé localement.');
-                }}
-              >
-                Enregistrer le Client ID
-              </Button>
-            </div>
 
-            {syncMeta.lastError && (
-              <Notice tone="danger" role="alert" className="mt-3">
-                {syncMeta.lastError}
-              </Notice>
-            )}
-            {syncMeta.lastSyncedAt && (
-              <p className="tnum mt-3 text-sub text-ink-2">
-                Dernière synchro : {new Date(syncMeta.lastSyncedAt).toLocaleString('fr-FR')}
-              </p>
-            )}
-          </Card>
+              <label htmlFor="google-client-id" className="mb-1.5 mt-4 block text-sub font-medium text-ink-2">
+                GOOGLE_CLIENT_ID (OAuth 2.0 Web public)
+              </label>
+              <input
+                id="google-client-id"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={clientIdDraft}
+                onChange={(event) => setClientIdDraft(event.target.value)}
+                placeholder="xxxx.apps.googleusercontent.com"
+                className="field"
+              />
+
+              <div className="mt-3 flex flex-col gap-2">
+                <Button
+                  variant="primary"
+                  block
+                  disabled={syncing}
+                  onClick={handleSync}
+                  icon={RefreshCw}
+                  className={syncing ? '[&>svg]:motion-safe:animate-spin' : undefined}
+                >
+                  Connecter & Synchroniser
+                </Button>
+                <Button block disabled={syncing} onClick={handleConnectOnly} icon={LogIn} aria-describedby="connect-only-hint">
+                  Se connecter sans envoyer mes données
+                </Button>
+                <p id="connect-only-hint" className="mb-1 text-sub text-ink-2">
+                  Ouvre ton compte Google sans rien envoyer. Si une sauvegarde existe, tu choisis de la charger ou non.
+                </p>
+                <Button
+                  block
+                  onClick={() => {
+                    onUpdateSettings({ googleClientId: clientIdDraft.trim() });
+                    notify('Google Client ID sauvegardé localement.');
+                  }}
+                >
+                  Enregistrer le Client ID
+                </Button>
+              </div>
+
+              {syncMeta.lastError && (
+                <Notice tone="danger" role="alert" className="mt-3">
+                  {syncMeta.lastError}
+                </Notice>
+              )}
+              {syncMeta.lastSyncedAt && (
+                <p className="tnum mt-3 text-sub text-ink-2">
+                  Dernière synchro : {new Date(syncMeta.lastSyncedAt).toLocaleString('fr-FR')}
+                </p>
+              )}
+            </Card>
+          )}
 
           <Card title="Sauvegarde manuelle JSON" icon={Shield}>
             <div className="grid grid-cols-2 gap-2">
               <Button
                 icon={Download}
                 size="sm"
-                onClick={() => {
-                  exportDataAsJsonFile(data);
-                  notify('Fichier JSON exporté.');
+                onClick={async () => {
+                  try {
+                    if (await exportDataAsJsonFile(data)) notify('Fichier JSON exporté.');
+                  } catch {
+                    notify('Export impossible pour le moment.');
+                  }
                 }}
               >
                 Exporter JSON

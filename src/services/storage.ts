@@ -6,6 +6,7 @@ import {
   SYNC_META_KEY,
 } from '../config';
 import { AppData, EquipmentItem, PlannedExercise, SyncMeta, WorkoutProgram, getTodayDateString } from '../types';
+import { isNative, mirrorData, shareTextFile } from './native';
 
 export function createDefaultAppData(): AppData {
   const nowIso = new Date().toISOString();
@@ -186,7 +187,9 @@ export function saveAppData(data: AppData, touchModified = true): AppData {
     ? { ...data, lastModified: new Date().toISOString(), schemaVersion: SCHEMA_VERSION }
     : { ...data, schemaVersion: SCHEMA_VERSION };
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    const json = JSON.stringify(toSave);
+    if (isNative()) mirrorData(json);
+    localStorage.setItem(STORAGE_KEY, json);
   } catch (err) {
     console.warn('localStorage save error', err);
   }
@@ -227,16 +230,21 @@ export function saveSyncMeta(meta: SyncMeta): void {
   }
 }
 
-export function exportDataAsJsonFile(data: AppData): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+/** Resolves to false when the person gave up */
+export async function exportDataAsJsonFile(data: AppData): Promise<boolean> {
+  const name = `sport_pwa_data_${getTodayDateString()}.json`;
+  const json = JSON.stringify(data, null, 2);
+  if (isNative()) return shareTextFile(name, json);
+  const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `sport_pwa_data_${getTodayDateString()}.json`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  return true;
 }
 
 export function parseImportedJson(rawText: string): { data: AppData | null; error: string | null } {

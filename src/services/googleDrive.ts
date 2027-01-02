@@ -1,5 +1,6 @@
 import { DRIVE_FILE_NAME, DRIVE_SCOPE } from '../config';
 import { AppData, DriveConflict } from '../types';
+import { isNative } from './native';
 import { migrateAndMerge } from './storage';
 
 interface TokenState {
@@ -35,6 +36,11 @@ declare global {
   }
 }
 
+/** Google refuses its sign-in window inside apps: Drive only works in the web version */
+export const isDriveSupported = (): boolean => !isNative();
+export const DRIVE_UNSUPPORTED =
+  'Google bloque sa connexion dans les apps installées. Tes données restent enregistrées sur ton iPhone : utilise Exporter / Importer JSON pour les sauvegarder ou les transférer.';
+
 let tokenState: TokenState | null = null;
 
 export function hasValidDriveToken(): boolean {
@@ -55,6 +61,10 @@ export function isGisLoaded(): boolean {
  */
 export function requestDriveToken(clientId: string): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (!isDriveSupported()) {
+      reject(new Error(DRIVE_UNSUPPORTED));
+      return;
+    }
     if (!clientId.trim()) {
       reject(new Error('Renseigne d’abord ton Google Client ID dans Réglages.'));
       return;

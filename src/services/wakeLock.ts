@@ -1,3 +1,5 @@
+import { isNative, setNativeKeepAwake } from './native';
+
 type WakeLockSentinelLike = {
   released: boolean;
   release: () => Promise<void>;
@@ -5,7 +7,8 @@ type WakeLockSentinelLike = {
 };
 
 let activeSentinel: WakeLockSentinelLike | null = null;
-let wantWakeLock = false;
+/** Views that need the screen on. It may sleep again once the last one is gone. */
+const owners = new Set<string>();
 let listenerAttached = false;
 
 async function requestSentinel(): Promise<void> {
@@ -31,13 +34,17 @@ async function requestSentinel(): Promise<void> {
 }
 
 function handleVisibilityChange(): void {
-  if (wantWakeLock && document.visibilityState === 'visible') {
+  if (owners.size > 0 && document.visibilityState === 'visible') {
     requestSentinel().catch(() => undefined);
   }
 }
 
-export async function enableWakeLock(): Promise<void> {
-  wantWakeLock = true;
+export async function enableWakeLock(owner = 'workout'): Promise<void> {
+  owners.add(owner);
+  if (isNative()) {
+    await setNativeKeepAwake(true);
+    return;
+  }
   if (typeof document !== 'undefined' && !listenerAttached) {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     listenerAttached = true;
@@ -45,8 +52,13 @@ export async function enableWakeLock(): Promise<void> {
   await requestSentinel();
 }
 
-export async function disableWakeLock(): Promise<void> {
-  wantWakeLock = false;
+export async function disableWakeLock(owner = 'workout'): Promise<void> {
+  owners.delete(owner);
+  if (owners.size > 0) return;
+  if (isNative()) {
+    await setNativeKeepAwake(false);
+    return;
+  }
   if (activeSentinel) {
     try {
       await activeSentinel.release();

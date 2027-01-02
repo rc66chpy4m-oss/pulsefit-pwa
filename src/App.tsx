@@ -4,11 +4,13 @@ import { TodayTab } from './components/TodayTab';
 import { getEffectiveGoogleClientId } from './config';
 import { getExerciseById } from './data/exercises';
 import { generateAdaptiveProgram } from './engine/programGenerator';
+import { saveMaxTest } from './engine/maxTest';
 import { applyProgressiveOverload, computeStreakDays } from './engine/progression';
 import { lazyView, whenIdle } from './lib/lazyView';
 import { useThemePreference } from './lib/theme';
 import { ActiveWorkoutSnapshot, clearActiveWorkout, loadActiveWorkout } from './services/activeWorkoutStore';
-import { extractHealthImportFromUrl, mergeHealthMetrics } from './services/appleHealth';
+import { extractHealthImportFromUrl, mergeHealthMetrics, readHealthImport } from './services/appleHealth';
+import { unlockAudio } from './services/audio';
 import {
   clearDriveToken,
   connectWithoutUpload,
@@ -16,6 +18,8 @@ import {
   pushResolvedConflictToDrive,
   syncWithGoogleDrive,
 } from './services/googleDrive';
+import { isNative, onNativeUrl } from './services/native';
+import { unlockVoice } from './services/voice';
 import {
   createDefaultAppData,
   loadAppData,
@@ -45,6 +49,8 @@ const ActiveWorkout = lazyView(() => import('./components/ActiveWorkout').then((
 const ProgramsTab = lazyView(() => import('./components/ProgramsTab').then((m) => m.ProgramsTab));
 const StatsTab = lazyView(() => import('./components/StatsTab').then((m) => m.StatsTab));
 const SettingsTab = lazyView(() => import('./components/SettingsTab').then((m) => m.SettingsTab));
+
+const CameraLab = lazyView(() => import('./components/CameraLab').then((m) => m.CameraLab));
 
 interface WorkoutLaunch {
   programId: string;
@@ -80,6 +86,8 @@ export const App: React.FC = () => {
 
   const [workout, setWorkout] = useState<WorkoutLaunch | null>(null);
   const [pausedWorkout, setPausedWorkout] = useState<ActiveWorkoutSnapshot | null>(() => loadActiveWorkout());
+  /** Camera outside a workout */
+  const [cameraLab, setCameraLab] = useState<'menu' | 'challenge' | null>(null);
   const [launchToConfirm, setLaunchToConfirm] = useState<WorkoutLaunch | null>(null);
 
   const [conflict, setConflict] = useState<DriveConflict | null>(null);
@@ -131,8 +139,8 @@ export const App: React.FC = () => {
 
   // Auto-detect ?healthImport= in URL on boot
   useEffect(() => {
-    const incoming = extractHealthImportFromUrl();
-    if (incoming.length > 0) {
+    const receive = (incoming: HealthMetricEntry[]) => {
+      if (incoming.length === 0) return;
       setData((prev) => {
         const updated = {
           ...prev,
@@ -141,7 +149,9 @@ export const App: React.FC = () => {
         return saveAppData(updated, true);
       });
       notify(`${incoming.length} entrée(s) Apple Santé importée(s) !`);
-    }
+    };
+    receive(extractHealthImportFromUrl());
+    return isNative() ? onNativeUrl((url) => receive(readHealthImport(url))) : undefined;
   }, [notify]);
 
   // Ensure a default program exists once onboarding is done
@@ -161,6 +171,7 @@ export const App: React.FC = () => {
     whenIdle(() => {
       ProgramsTab.preload();
       ActiveWorkout.preload();
+      CameraLab.preload();
       StatsTab.preload();
       SettingsTab.preload();
     });
@@ -393,6 +404,29 @@ export const App: React.FC = () => {
     else openWorkout({ programId, session });
   };
 
+  const addToChallenge = (delta: number) => {
+    const today = getTodayDateString();
+    const baseCount = data.dailyGoals.lastChallengeDate === today ? data.dailyGoals.todayCount : 0;
+    persistData(
+      {
+        ...data,
+        dailyGoals: {
+          ...data.dailyGoals,
+          todayCount: baseCount + delta,
+          lastChallengeDate: today,
+        },
+      },
+      true
+    );
+  };
+
+  const openCameraLab = (start: 'menu' | 'challenge') => {
+    // Inside the tap: iOS only allows sound and voice from there
+    unlockAudio();
+    unlockVoice();
+    setCameraLab(start);
+  };
+
   const discardPausedWorkout = () => {
     clearActiveWorkout();
     setPausedWorkout(null);
@@ -481,22 +515,8 @@ export const App: React.FC = () => {
                     }
                     onDiscardWorkout={discardPausedWorkout}
                     onStartSession={requestWorkout}
-                    onIncrementDailyChallenge={(delta) => {
-                      const today = getTodayDateString();
-                      const baseCount =
-                        data.dailyGoals.lastChallengeDate === today ? data.dailyGoals.todayCount : 0;
-                      persistData(
-                        {
-                          ...data,
-                          dailyGoals: {
-                            ...data.dailyGoals,
-                            todayCount: baseCount + delta,
-                            lastChallengeDate: today,
-                          },
-                        },
-                        true
-                      );
-                    }}
+                    onIncrementDailyChallenge={addToChallenge}
+                    onOpenCamera={openCameraLab}
                     onOpenStatsTab={(openBm) => {
                       selectTab('stats');
                       setOpenBenchmarkFromToday(Boolean(openBm));
@@ -540,6 +560,7 @@ export const App: React.FC = () => {
                   <StatsTab
                     data={data}
                     initialOpenBenchmark={openBenchmarkFromToday}
+                    onOpenCamera={() => openCameraLab('menu')}
                     onAddWeight={(weightKg) => {
                       const today = getTodayDateString();
                       const hist = data.bodyTracking.weightHistory.filter((w) => w.date !== today);
@@ -686,6 +707,26 @@ export const App: React.FC = () => {
                 true
               )
             }
+          />
+        </Suspense>
+      )}
+
+      {cameraLab && (
+        <Suspense fallback={null}>
+          <CameraLab
+            data={data}
+            start={cameraLab}
+            onClose={() => setCameraLab(null)}
+            onSaveTest={(test, value) => {
+              persistData(saveMaxTest(data, test, value), true);
+              setCameraLab(null);
+              notify('Nouveau record enregistré !');
+            }}
+            onAddToChallenge={(count) => {
+              addToChallenge(count);
+              setCameraLab(null);
+              notify(`+${count} sur ton défi du jour !`);
+            }}
           />
         </Suspense>
       )}

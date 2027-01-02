@@ -1,8 +1,11 @@
-// scripts/precache-plugin.mjs fills these two lines at build time.
+// scripts/precache-plugin.mjs fills these three lines at build time.
 const BUILD_ID = 'dev';
 const PRECACHE = ['./index.html', './manifest.json', './icons/icon.svg'];
+const POSE_FILES = [];
 
 const PREFIX = 'pulsefit-pwa-';
+// Camera coach: large files that rarely change. Kept across app updates, cached at first use.
+const POSE_CACHE = 'pulsefit-pose';
 const CACHE_NAME = PREFIX + BUILD_ID;
 const NAVIGATION_TIMEOUT_MS = 3000;
 
@@ -33,14 +36,20 @@ self.addEventListener('activate', (event) => {
         const previous = keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE_NAME);
         return Promise.all(previous.slice(0, -1).map((key) => caches.delete(key)));
       })
+      .then(() => caches.open(POSE_CACHE))
+      .then(async (cache) => {
+        const current = POSE_FILES.map((file) => new URL(file, self.location.href).href);
+        const stored = await cache.keys();
+        return Promise.all(stored.filter(({ url }) => !current.includes(url)).map((old) => cache.delete(old)));
+      })
       .then(() => self.clients.claim())
   );
 });
 
-function store(request, response) {
+function store(request, response, name = CACHE_NAME) {
   if (response && response.status === 200) {
     const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+    caches.open(name).then((cache) => cache.put(request, copy));
   }
   return response;
 }
@@ -66,6 +75,12 @@ async function handleNavigation(request) {
   }
 }
 
+const isPoseFile = (url) => POSE_FILES.some((file) => url.pathname.endsWith(file.slice(1)));
+
+async function handlePoseFile(request) {
+  return (await caches.match(request)) || store(request, await fetch(request), POSE_CACHE);
+}
+
 async function handleAsset(request, immutable) {
   const cached = await caches.match(request);
   if (cached && immutable) return cached;
@@ -88,6 +103,10 @@ self.addEventListener('fetch', (event) => {
   const accept = request.headers.get('accept') || '';
   if (request.mode === 'navigate' || accept.includes('text/html')) {
     event.respondWith(handleNavigation(request));
+    return;
+  }
+  if (isPoseFile(url)) {
+    event.respondWith(handlePoseFile(request));
     return;
   }
   event.respondWith(handleAsset(request, url.pathname.includes('/assets/')));

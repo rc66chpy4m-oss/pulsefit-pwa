@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isNative, setNativeStatusBar } from '../services/native';
 
 export type ThemePreference = 'dark' | 'light' | 'auto';
 
@@ -28,6 +29,7 @@ function applyTheme(preference: ThemePreference): void {
   const theme = resolveTheme(preference);
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
+  if (isNative()) setNativeStatusBar(theme);
 }
 
 export function useThemePreference(): [ThemePreference, (next: ThemePreference) => void] {

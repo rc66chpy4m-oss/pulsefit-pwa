@@ -2,6 +2,7 @@ import React from 'react';
 import { BarChart3, CalendarDays, Cloud, CloudOff, Flame, RefreshCw, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cx } from '../lib/cx';
+import { isDriveSupported } from '../services/googleDrive';
 import { SyncStatus } from '../types';
 
 export type TabId = 'today' | 'programs' | 'stats' | 'settings';
@@ -32,6 +33,7 @@ const SyncButton: React.FC<{ status: SyncStatus; onClick: () => void; className?
   onClick,
   className,
 }) => {
+  if (!isDriveSupported()) return null;
   const view = SYNC_VIEW[status];
   const Icon = view.icon;
   return (

@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BatteryCharging,
   BookOpen,
+  Camera,
   Check,
   CheckCheck,
   ChevronLeft,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
+import { getCameraProfile, isMeasured } from '../data/cameraCoach';
 import { getExerciseById } from '../data/exercises';
 import { applyProgressiveOverload } from '../engine/progression';
 import { EACH_SIDE, restSecondsFor, sessionMinutes } from '../engine/timing';
@@ -26,6 +28,8 @@ import { lazyView, whenIdle } from '../lib/lazyView';
 import { ActiveWorkoutSnapshot, WorkingExercise, saveActiveWorkout } from '../services/activeWorkoutStore';
 import { sendWorkoutToAppleHealth } from '../services/appleHealth';
 import { playSetValidatedBeep, playWorkoutCompleteFanfare, triggerHaptic, unlockAudio } from '../services/audio';
+import { isDriveSupported } from '../services/googleDrive';
+import { unlockVoice } from '../services/voice';
 import { disableWakeLock, enableWakeLock } from '../services/wakeLock';
 import {
   AppData,
@@ -47,6 +51,8 @@ import { HoldTimer, RestTimer } from './WorkoutTimers';
 const ExerciseTutorialModal = lazyView(() =>
   import('./ExerciseTutorialModal').then((m) => m.ExerciseTutorialModal)
 );
+
+const CameraCoachModal = lazyView(() => import('./CameraCoachModal').then((m) => m.CameraCoachModal));
 
 interface ActiveWorkoutProps {
   data: AppData;
@@ -150,6 +156,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
 
   const [tutorialExId, setTutorialExId] = useState<string | null>(null);
   const [tutorialUsed, setTutorialUsed] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [undo, setUndo] = useState<{
     items: WorkingExercise[];
@@ -176,7 +183,10 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    whenIdle(() => ExerciseTutorialModal.preload());
+    whenIdle(() => {
+      ExerciseTutorialModal.preload();
+      CameraCoachModal.preload();
+    });
     return () => {
       document.body.style.overflow = previous;
       window.clearTimeout(undoTimer.current);
@@ -303,13 +313,13 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     setUndo(null);
   };
 
-  const logSets = (count: number): WorkingExercise[] => {
+  const logSets = (count: number, value = inputValue): WorkingExercise[] => {
     const timestamp = new Date().toISOString();
     return items.map((item, index) => {
       if (index !== currentIndex) return item;
       const added: SetLog[] = Array.from({ length: count }, (_, i) => ({
         setNumber: item.logs.length + i + 1,
-        value: Math.max(1, inputValue),
+        value: Math.max(1, value),
         completed: true,
         timestamp,
       }));
@@ -330,12 +340,12 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     if (exerciseComplete && item.phase !== 'main') goTo(currentIndex + 1, nextItems);
   };
 
-  const handleValidateSingleSet = () => {
+  const handleValidateSingleSet = (value = inputValue) => {
     if (!currentItem) return;
     unlockAudio();
     playSetValidatedBeep(soundEnabled);
     triggerHaptic(35);
-    const nextItems = logSets(1);
+    const nextItems = logSets(1, value);
     setItems(nextItems);
     afterSets(nextItems);
   };
@@ -353,6 +363,21 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     const nextItems = logSets(Math.max(0, currentItem.sets - currentItem.logs.length));
     setItems(nextItems);
     afterSets(nextItems);
+  };
+
+  const openCamera = () => {
+    // Inside the tap: iOS only allows sound and voice from there
+    unlockAudio();
+    unlockVoice();
+    setCameraOpen(true);
+  };
+
+  /** Validated: logged as is, and the rest starts. Otherwise the number waits in the field, to be adjusted. */
+  const handleCameraResult = (value: number, validated: boolean) => {
+    setCameraOpen(false);
+    if (value < 1) return;
+    if (validated) handleValidateSingleSet(value);
+    else setInputValue(value);
   };
 
   const handleUndo = () => {
@@ -437,6 +462,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
   if (!currentItem || !currentDef) return null;
 
   const unit = currentDef.isTimed ? 's' : '';
+  const cameraProfile = getCameraProfile(currentDef.id);
   const record = data.personalRecords[currentItem.exerciseId];
   const exerciseDone = currentItem.logs.length >= currentItem.sets;
   const nextDef = isLastExercise ? undefined : getExerciseById(items[currentIndex + 1].exerciseId);
@@ -538,6 +564,11 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                   {EACH_SIDE.has(currentItem.exerciseId) ? ' par côté' : ''} · Repos {currentItem.restSeconds}s
                 </p>
               </Stepper>
+              {cameraProfile && (
+                <Button variant={isMeasured(cameraProfile) ? 'tinted' : 'neutral'} block icon={Camera} className="mt-4" onClick={openCamera}>
+                  {currentDef.isTimed ? 'Chronométrer avec la caméra IA' : 'Compter avec la caméra IA'}
+                </Button>
+              )}
               {currentDef.isTimed && (
                 <div className="hairline-t mt-4 pt-4">
                   <HoldTimer
@@ -624,7 +655,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                 block
                 icon={Check}
                 className="tnum"
-                onClick={handleValidateSingleSet}
+                onClick={() => handleValidateSingleSet()}
               >
                 Valider la série {currentItem.logs.length + 1}/{currentItem.sets}
               </Button>
@@ -643,6 +674,18 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
         onDismiss={() => setLeaving(false)}
         actions={leaveActions}
       />
+
+      {cameraOpen && cameraProfile && (
+        <Suspense fallback={null}>
+          <CameraCoachModal
+            exerciseName={currentDef.name}
+            profile={cameraProfile}
+            goal={inputValue}
+            soundEnabled={soundEnabled}
+            onResult={handleCameraResult}
+          />
+        </Suspense>
+      )}
 
       {/* The rest timer keeps running behind the tutorial */}
       {tutorialUsed && (
@@ -667,7 +710,7 @@ const WorkoutSummary: React.FC<{
 }> = ({ data, workout, onFinish }) => {
   const [saving, setSaving] = useState(false);
   const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
-  const driveReady = getEffectiveGoogleClientId(data.settings.googleClientId) !== '';
+  const driveReady = isDriveSupported() && getEffectiveGoogleClientId(data.settings.googleClientId) !== '';
 
   const finish = (sync: boolean) => {
     if (saving) return;
@@ -739,16 +782,18 @@ const WorkoutSummary: React.FC<{
 
       <div className="bar-glass hairline-t safe-bottom shrink-0 px-4 pt-3">
         <div className={cx('mx-auto flex max-w-lg flex-col gap-2', !driveReady && 'flex-col-reverse')}>
-          <Button
-            variant={driveReady ? 'primary' : 'neutral'}
-            size={driveReady ? 'lg' : 'md'}
-            block
-            icon={CloudUpload}
-            disabled={saving}
-            onClick={() => finish(true)}
-          >
-            {saving ? 'Enregistrement…' : 'Terminer & Synchroniser sur Google Drive'}
-          </Button>
+          {isDriveSupported() && (
+            <Button
+              variant={driveReady ? 'primary' : 'neutral'}
+              size={driveReady ? 'lg' : 'md'}
+              block
+              icon={CloudUpload}
+              disabled={saving}
+              onClick={() => finish(true)}
+            >
+              {saving ? 'Enregistrement…' : 'Terminer & Synchroniser sur Google Drive'}
+            </Button>
+          )}
           <Button
             variant={driveReady ? 'neutral' : 'primary'}
             size={driveReady ? 'md' : 'lg'}

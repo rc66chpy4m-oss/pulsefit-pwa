@@ -14,6 +14,8 @@ import { Sheet } from '../ui/Sheet';
 interface StatsTabProps {
   data: AppData;
   initialOpenBenchmark?: boolean;
+  /** Max tests counted by the camera */
+  onOpenCamera: () => void;
   onAddWeight: (weightKg: number) => void;
   onAddBenchmark: (entry: BenchmarkEntry) => void;
   onCompletePhotoMilestone: (id: string) => void;
@@ -30,6 +32,7 @@ function percentDelta(start: number, current: number): string {
 export const StatsTab: React.FC<StatsTabProps> = ({
   data,
   initialOpenBenchmark = false,
+  onOpenCamera,
   onAddWeight,
   onAddBenchmark,
   onCompletePhotoMilestone,
@@ -121,6 +124,9 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   </li>
                 ))}
               </ul>
+              <Button size="sm" variant="tinted" icon={Camera} block className="mt-3" onClick={onOpenCamera}>
+                Test Max avec la caméra IA
+              </Button>
             </Card>
           )}
 

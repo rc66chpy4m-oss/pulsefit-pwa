@@ -1,0 +1,150 @@
+name: Build iOS IPA (unsigned)
+
+on:
+  push:
+    branches: ['main', 'feature/ios-app-and-camera-coach']
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publier aussi une GitHub Release (téléchargement direct)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DERIVED: ${{ github.workspace }}/build
+
+jobs:
+  ipa:
+    name: PulseFit-unsigned.ipa
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build:ios
+
+      # Plugins come from Swift Package Manager: no CocoaPods needed
+      - run: npx cap sync ios
+
+      - name: Compile for iPhone, without signing
+        run: |
+          set -o pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild -version
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=NO
+
+      - name: Package the IPA
+        run: |
+          APP="$DERIVED/Build/Products/Release-iphoneos/App.app"
+          test -f "$APP/public/index.html"
+          test -f "$APP/App"
+          plutil -p "$APP/Info.plist" | grep -E 'NSCameraUsageDescription|LSApplicationQueriesSchemes|CFBundleIdentifier|CFBundleShortVersionString|MinimumOSVersion'
+          mkdir Payload
+          cp -R "$APP" Payload/App.app
+          zip -qry PulseFit-unsigned.ipa Payload
+          unzip -tq PulseFit-unsigned.ipa
+          ls -lh PulseFit-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseFit-unsigned-ipa
+          path: PulseFit-unsigned.ipa
+          if-no-files-found: error
+
+  # Nobody here has a Mac: at least check that the app starts and shows its first screen
+  simulator:
+    name: Démarrage sur simulateur
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:ios
+      - run: npx cap sync ios
+
+      - name: Compile for the simulator
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Launch and take a screenshot
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | node -e "
+            const { devices } = JSON.parse(require('fs').readFileSync(0));
+            const phones = Object.entries(devices).filter(([os]) => os.includes('iOS')).flatMap(([, list]) => list).filter((d) => d.name.startsWith('iPhone'));
+            console.log(phones.at(-1).udid);")
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$DERIVED/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$DEVICE" com.pulsefit.app
+          sleep 25
+          xcrun simctl io "$DEVICE" screenshot simulator.png
+          # Fails if the app crashed in the meantime
+          xcrun simctl spawn "$DEVICE" launchctl list | grep com.pulsefit.app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: simulator.png
+          if-no-files-found: ignore
+
+  release:
+    name: GitHub Release
+    needs: ipa
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PulseFit-unsigned-ipa
+
+      - name: Attach the IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('ios-build-{0}', github.run_number) }}
+        run: |
+          gh release create "$TAG" PulseFit-unsigned.ipa \
+            --target "$GITHUB_SHA" \
+            --title "PulseFit iOS $TAG" \
+            --notes "IPA non signé : à signer avec Sideloadly ou AltStore avant l’installation. Voir SETUP_GUIDE.md." \
+          || gh release upload "$TAG" PulseFit-unsigned.ipa --clobber

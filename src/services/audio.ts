@@ -1,3 +1,5 @@
+import { isNative, nativeHaptic } from './native';
+
 let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
@@ -89,6 +91,18 @@ export function playSetValidatedBeep(enabled: boolean): void {
   playTone(784, 110, 0.14, 'sine', 0.07);
 }
 
+/** Short and clear: one counted rep */
+export function playRepBeep(enabled: boolean): void {
+  if (!enabled) return;
+  playTone(988, 70, 0.2, 'sine');
+}
+
+/** Low: something to correct */
+export function playWarnBeep(enabled: boolean): void {
+  if (!enabled) return;
+  playTone(330, 160, 0.16, 'triangle');
+}
+
 export function playWorkoutCompleteFanfare(enabled: boolean): void {
   if (!enabled) return;
   playTone(523.25, 130, 0.16, 'triangle', 0);
@@ -98,6 +112,10 @@ export function playWorkoutCompleteFanfare(enabled: boolean): void {
 }
 
 export function triggerHaptic(pattern: number | number[] = 30): void {
+  if (isNative()) {
+    nativeHaptic(Array.isArray(pattern) ? 'success' : pattern > 40 ? 'medium' : 'light');
+    return;
+  }
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
       navigator.vibrate(pattern);
