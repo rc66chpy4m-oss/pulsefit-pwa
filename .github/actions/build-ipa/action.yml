@@ -1,0 +1,67 @@
+name: Build the unsigned IPA
+description: Web files, Capacitor sync, xcodebuild without signing, IPA uploaded as an artifact
+
+outputs:
+  built:
+    description: 'true once the IPA is uploaded'
+    value: ${{ steps.done.outputs.built }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+
+    - run: npm ci
+      shell: bash
+
+    - run: npm run build:ios
+      shell: bash
+
+    # Plugins come from Swift Package Manager: no CocoaPods needed
+    - run: npx cap sync ios
+      shell: bash
+
+    - name: Compile for iPhone, without signing
+      shell: bash
+      run: |
+        set -o pipefail
+        VERSION=$(node -p "require('./package.json').version")
+        xcodebuild -version
+        xcodebuild build \
+          -project ios/App/App.xcodeproj \
+          -scheme App \
+          -configuration Release \
+          -sdk iphoneos \
+          -destination 'generic/platform=iOS' \
+          -derivedDataPath "$DERIVED" \
+          MARKETING_VERSION="$VERSION" \
+          CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=NO
+
+    - name: Package the IPA
+      shell: bash
+      run: |
+        APP="$DERIVED/Build/Products/Release-iphoneos/App.app"
+        test -f "$APP/public/index.html"
+        test -f "$APP/App"
+        # An iPhone only runs arm64, also when the Mac that compiles is an Intel one
+        lipo -archs "$APP/App" | grep -q arm64
+        plutil -p "$APP/Info.plist" | grep -E 'NSCameraUsageDescription|LSApplicationQueriesSchemes|CFBundleIdentifier|CFBundleShortVersionString|MinimumOSVersion'
+        mkdir Payload
+        cp -R "$APP" Payload/App.app
+        zip -qry PulseFit-unsigned.ipa Payload
+        unzip -tq PulseFit-unsigned.ipa
+        ls -lh PulseFit-unsigned.ipa
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: PulseFit-unsigned-ipa
+        path: PulseFit-unsigned.ipa
+        if-no-files-found: error
+
+    - id: done
+      shell: bash
+      run: echo "built=true" >> "$GITHUB_OUTPUT"
