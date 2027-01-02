@@ -7,12 +7,12 @@ export interface CameraPrefs {
   mirror: boolean | null;
   voice: boolean;
   autoValidate: boolean;
-  /** Asks for a little less amplitude */
-  soft: boolean;
+  /** Occasional help when the camera sees badly. Strict is the rule, also for those who used to choose "Souple". */
+  tolerant: boolean;
 }
 
 const KEY = 'pulsefit_camera_v1';
-const DEFAULTS: CameraPrefs = { facing: 'user', mirror: null, voice: true, autoValidate: true, soft: false };
+const DEFAULTS: CameraPrefs = { facing: 'user', mirror: null, voice: true, autoValidate: true, tolerant: false };
 
 export function loadCameraPrefs(): CameraPrefs {
   try {

@@ -64,7 +64,7 @@ Le fichier est compilé automatiquement sur un Mac de GitHub à chaque `push` su
 ### Le télécharger
 
 - **Artifact** : onglet [Actions](https://github.com/rc66chpy4m-oss/pulsefit-pwa/actions/workflows/build-ios-ipa.yml) → dernier build vert → **Artifacts** → `PulseFit-unsigned-ipa`. Il faut être connecté à GitHub ; le fichier arrive dans un `.zip` à décompresser.
-- **Lien direct** (sans connexion, aussi depuis l'iPhone) : **Actions → Build iOS IPA → Run workflow**, coche **« Publier aussi une GitHub Release »**, puis ouvre [Releases](https://github.com/rc66chpy4m-oss/pulsefit-pwa/releases). Un tag `v1.2.0` poussé sur le dépôt fait la même chose.
+- **Lien direct** (sans connexion, aussi depuis l'iPhone) : **Actions → Build iOS IPA → Run workflow**, coche **« Publier aussi une GitHub Release »**, puis ouvre [Releases](https://github.com/rc66chpy4m-oss/pulsefit-pwa/releases). Un tag `v1.3.0` poussé sur le dépôt fait la même chose.
 
 ### Le signer et l'installer depuis Windows
 
@@ -89,5 +89,8 @@ Le fichier est compilé automatiquement sur un Mac de GitHub à chaque `push` su
 - **Un seul exercice** : **Compter à la caméra IA**, disponible sur les 196 exercices. Hors séance : **Caméra libre** et **Objectif du jour**, ou **Stats → Test Max avec la caméra IA**.
 - **Pompes** : pose l'iPhone au sol devant toi ou de profil, incliné vers toi. La tête et les épaules suffisent. Pareil pour tirer, pousser et les exercices de bras, à 1 ou 2 m.
 - **Jambes** : à environ 2 m, avec épaules, hanches et genoux visibles.
-- La **jauge de 0 à 100 %** montre ce que la caméra lit : une répétition compte quand elle dépasse le trait, puis redescend. Si elle n'y arrive pas, choisis **Sensibilité : Souple** ou déplace l'iPhone.
+- **Planche** : iPhone au sol, de profil ou de trois quarts, avec épaules et avant-bras visibles. Après le 3, 2, 1, le chrono ne tourne que si tu restes décollé du sol : sinon il se coupe aussitôt et affiche **« Posé au sol — chrono en pause »**. Remets-toi en place, il repart tout seul.
+- **Ce qui est dessiné est ce qui est vu** : un membre caché, flou ou hors de l'image n'est ni dessiné, ni utilisé pour compter.
+- La **jauge de 0 à 100 %** montre ce que la caméra lit : une répétition compte quand elle dépasse le trait, puis revient au départ. Une demi-répétition ne compte pas, et un message dit quoi corriger.
+- **Sensibilité** : **Strict** par défaut. **Tolérant** demande un peu moins d'amplitude : garde-le pour dépanner, quand l'iPhone ne peut pas être mieux placé.
 - L'analyse se fait entièrement sur l'appareil : aucune image n'est enregistrée ni envoyée. Dans la version web, le modèle (environ 16 Mo) se télécharge à la première utilisation puis marche hors-ligne ; l'app iOS le contient déjà.

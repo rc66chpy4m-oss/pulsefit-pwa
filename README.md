@@ -15,7 +15,7 @@
   - Chronomètre de repos calculé par timestamp (`targetEndTime - Date.now()`) + bips **Web Audio API**
   - Validation série par série ou validation groupée avec toast « Annuler » 4s
   - Séance interrompue reprise au même endroit
-- **Coach caméra IA, 100 % sur l'appareil** (MediaPipe Pose Landmarker, hors-ligne) sur **les 196 exercices** : répétitions comptées de face comme de profil (le haut du corps suffit pour pousser et tirer), maintiens chronométrés seulement en position, jauge de mouvement, sensibilité Normal / Souple, conseils affichés et dits en français, Test Max et défi du jour.
+- **Coach caméra IA, 100 % sur l'appareil** (MediaPipe Pose Landmarker, hors-ligne) sur **les 196 exercices** : répétitions comptées de face comme de profil (le haut du corps suffit pour pousser et tirer) et seulement si elles sont complètes, chrono des maintiens coupé dès que le corps se repose au sol, aucun membre deviné dessiné ni utilisé, jauge de mouvement, sensibilité Strict / Tolérant, conseils affichés et dits en français, Test Max et défi du jour.
 - **Entraînement complet mains libres** : la caméra enchaîne séries, repos et exercices jusqu'à la fin de la séance, avec annonces vocales ; on revient au mode manuel à tout moment sans rien perdre.
 - **Application iOS** (Capacitor) compilée par GitHub Actions en `PulseFit-unsigned.ipa`, à signer soi-même.
 - **Apparence Sombre, Claire ou Auto**.
@@ -32,7 +32,7 @@ npm run build:ios   # fichiers de l'application iOS, puis : npx cap sync ios
 npm run verify
 ```
 
-`npm run verify` contrôle que les programmes générés n'ont pas changé, puis vérifie tout le catalogue et chaque animation (articulations, appuis au sol, sens de l'effort, respiration). Il fait aussi rejouer des centaines de séries au mannequin 3D devant une caméra virtuelle , sous plusieurs angles et téléphone au sol, et de vraies détections MediaPipe enregistrées, pour contrôler le coach caméra (`src/engine/poseCoach.ts`).
+`npm run verify` contrôle que les programmes générés n'ont pas changé, puis vérifie tout le catalogue et chaque animation (articulations, appuis au sol, sens de l'effort, respiration). Il fait aussi rejouer des centaines de séries au mannequin 3D devant une caméra virtuelle, sous plusieurs angles et téléphone au sol, et de vraies détections MediaPipe enregistrées, pour contrôler le coach caméra (`src/engine/poseCoach.ts`) : ce qui doit compter compte, et ce qui ne doit pas compter (demi-répétitions, planche effondrée, buste penché, hochement de tête, jambes inventées) donne zéro.
 
 `@mediapipe/tasks-vision` est volontairement fixé en **0.10.35** : les versions 1.x envoient des statistiques d'utilisation à Google. `npm run verify` échoue si une mise à jour les réintroduit.
 

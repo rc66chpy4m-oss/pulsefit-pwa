@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { Camera, Check, FlipHorizontal2, Hand, Minus, Pause, Play, Plus, RefreshCw, SwitchCamera, Volume2, VolumeX, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { CoachProfile, isHold, placeText } from '../data/cameraCoach';
-import { CoachEvent, CoachSession, CoachView, LANDMARK, PosePoint, activeParts, spokenResult } from '../engine/poseCoach';
+import { CoachEvent, CoachSession, CoachView, LANDMARK, PosePoint, activeParts, reachedAt, spokenResult } from '../engine/poseCoach';
+import { reliableBones } from '../engine/poseMeasures';
 import { cx } from '../lib/cx';
 import { playCountdownTick, playRepBeep, playRestEndBeep, playWarnBeep, triggerHaptic } from '../services/audio';
 import { CameraPrefs, loadCameraPrefs, saveCameraPrefs } from '../services/cameraPrefs';
@@ -18,14 +19,11 @@ import { useOverlay } from '../ui/Sheet';
 const CYAN = '#22d3ee';
 const GREEN = '#34d399';
 const ORANGE = '#fb923c';
+const RED = '#ef4444';
 const { shoulder, elbow, wrist, hip, knee, ankle } = LANDMARK;
-const BONES: ReadonlyArray<readonly [number, number]> = [
-  [shoulder.L, shoulder.R], [hip.L, hip.R], [shoulder.L, hip.L], [shoulder.R, hip.R],
-  [shoulder.L, elbow.L], [elbow.L, wrist.L], [shoulder.R, elbow.R], [elbow.R, wrist.R],
-  [hip.L, knee.L], [knee.L, ankle.L], [hip.R, knee.R], [knee.R, ankle.R],
-];
 
-function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, points: PosePoint[] | null, active: ReadonlySet<number>, tint: string): void {
+/** Only what is really seen: the detector also returns guesses for hidden legs, which are never drawn */
+function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, points: PosePoint[] | null, reliable: readonly boolean[], active: ReadonlySet<number>, tint: string): void {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const [width, height] = [canvas.clientWidth, canvas.clientHeight];
   if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
@@ -42,7 +40,7 @@ function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, points
   const scale = Math.max(width / video.videoWidth, height / video.videoHeight);
   const [w, h] = [video.videoWidth * scale, video.videoHeight * scale];
   const at = (i: number) => ({ x: points[i].x * w + (width - w) / 2, y: points[i].y * h + (height - h) / 2 });
-  const shown = (i: number) => (points[i].visibility ?? 0) > 0.4;
+  const bones = reliableBones(reliable);
   const size = Math.max(4, Math.min(width, height) / 90);
 
   g.lineCap = 'round';
@@ -50,8 +48,7 @@ function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, points
   for (const [lineWidth, alpha] of [[size * 3.2, 0.22], [size, 1]] as const) {
     g.globalAlpha = alpha;
     g.lineWidth = lineWidth;
-    for (const [a, b] of BONES) {
-      if (!shown(a) || !shown(b)) continue;
+    for (const [a, b] of bones) {
       const [p, q] = [at(a), at(b)];
       g.strokeStyle = active.has(a) && active.has(b) ? tint : CYAN;
       g.beginPath();
@@ -63,7 +60,7 @@ function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, points
   g.globalAlpha = 1;
   for (const pair of [shoulder, elbow, wrist, hip, knee, ankle]) {
     for (const i of [pair.L, pair.R]) {
-      if (!shown(i)) continue;
+      if (!reliable[i]) continue;
       const p = at(i);
       g.fillStyle = active.has(i) ? tint : '#ffffff';
       g.beginPath();
@@ -87,8 +84,7 @@ const RoundButton: React.FC<{ icon: LucideIcon; label: string; pressed?: boolean
   </button>
 );
 
-/** Part of the full movement that makes a rep count */
-const REACHED = 0.67;
+const TONES: Record<CoachView['tone'], string> = { info: 'bg-black/65', ok: 'bg-[#34d399] text-black', warn: 'bg-[#fb923c] text-black', stop: 'bg-[#dc2626] text-white' };
 
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -123,7 +119,7 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
   const { profile, goal } = task;
   const autoValidate = guided || prefs.autoValidate;
   const session = useMemo(
-    () => new CoachSession(profile, { goal, autoValidate, soft: prefs.soft, stopAtGoal: guided }),
+    () => new CoachSession(profile, { goal, autoValidate, tolerant: prefs.tolerant, stopAtGoal: guided, name: task.title }),
     // Settings changed during a set are applied to the running session below
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [task.key]
@@ -144,6 +140,8 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
   const applyStandby = useRef<(mode: 'off' | 'warm' | null) => void>(() => undefined);
 
   const hold = isHold(profile);
+  /** Part of the full movement that makes a rep count */
+  const reached = reachedAt(profile, prefs.tolerant);
   const mirrored = prefs.mirror ?? prefs.facing === 'user';
 
   const updatePrefs = (patch: Partial<CameraPrefs>) => {
@@ -185,8 +183,8 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
     }
   };
   // The camera loop outlives renders and sets: it always reads the current ones
-  const live = useRef({ session, react, standby, profile });
-  live.current = { session, react, standby, profile };
+  const live = useRef({ session, react, standby, profile, reached });
+  live.current = { session, react, standby, profile, reached };
 
   const refresh = useCallback(() => {
     const now = live.current.session.view;
@@ -206,8 +204,8 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
 
   useEffect(() => {
     session.autoValidate = autoValidate;
-    session.soft = prefs.soft;
-  }, [session, autoValidate, prefs.soft]);
+    session.tolerant = prefs.tolerant;
+  }, [session, autoValidate, prefs.tolerant]);
 
   // Camera + detection, for as long as this view is open. Everything stops with it.
   useEffect(() => {
@@ -253,12 +251,12 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
       lastFrame = video.currentTime;
       lastRun = now;
       try {
-        const { session: current, profile: watched } = live.current;
+        const { session: current, profile: watched, reached: line } = live.current;
         const events = current.update(detector.detect(video, now), now);
         const { tone, depth, running } = current.view;
-        const tint = tone === 'warn' ? ORANGE : running || (depth !== null && depth >= REACHED) ? GREEN : CYAN;
+        const tint = tone === 'stop' ? RED : tone === 'warn' ? ORANGE : running || (depth !== null && depth >= line) ? GREEN : CYAN;
         const active = new Set(activeParts(watched).flatMap((part) => [LANDMARK[part].L, LANDMARK[part].R]));
-        drawSkeleton(canvas, video, current.picture, active, tint);
+        drawSkeleton(canvas, video, current.picture, current.reliable, active, tint);
         if (gaugeRef.current) {
           gaugeRef.current.style.transform = `scaleY(${depth ?? 0})`;
           gaugeRef.current.style.backgroundColor = tint;
@@ -369,7 +367,7 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
             <div className="h-full w-full overflow-hidden rounded-full bg-white/25">
               <div ref={gaugeRef} className="h-full w-full origin-bottom rounded-full" style={{ transform: 'scaleY(0)' }} />
             </div>
-            <div className="absolute -inset-x-1.5 h-0.5 bg-white" style={{ bottom: `${REACHED * 100}%` }} />
+            <div className="absolute -inset-x-1.5 h-0.5 bg-white" style={{ bottom: `${reached * 100}%` }} />
           </div>
         </div>
       )}
@@ -454,7 +452,7 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
               role="status"
               className={cx(
                 'mt-3 max-w-[calc(100%-120px)] rounded-3xl px-5 py-3 text-[clamp(26px,6.6vmin,56px)] font-bold leading-tight [text-shadow:none]',
-                view.tone === 'warn' ? 'bg-[#fb923c] text-black' : view.tone === 'ok' || view.closing !== null ? 'bg-[#34d399] text-black' : 'bg-black/65'
+                TONES[view.closing !== null ? 'ok' : view.tone]
               )}
             >
               {view.closing !== null ? `Validation dans ${view.closing}…` : view.message}
@@ -503,7 +501,7 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
           </div>
         )}
 
-        <div className="mx-auto w-full max-w-xl pb-1">
+        <div className="mx-auto w-full max-w-xl pb-1 landscape:max-w-3xl">
           {view.stage !== 'active' && status === 'live' && (
             <div className="mb-3 flex items-center gap-3">
               <p className="min-w-0 flex-1 text-body text-white/90">{placeText(profile)}</p>
@@ -526,39 +524,42 @@ export const CameraCoachModal: React.FC<CameraCoachModalProps> = ({ task, soundE
               Valider
             </Button>
           </div>
-          {!manual && !hold && (
-            <div role="radiogroup" aria-label="Sensibilité" className="mt-2 flex min-h-[44px] items-center justify-between gap-3 px-1">
-              <span className="text-body font-medium">Sensibilité</span>
-              <span className="flex rounded-full bg-white/20 p-1">
-                {([['Normal', false], ['Souple', true]] as const).map(([label, soft]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="radio"
-                    aria-checked={prefs.soft === soft}
-                    onClick={() => updatePrefs({ soft })}
-                    className={cx('hit-44 min-h-[36px] rounded-full px-4 text-body font-semibold', prefs.soft === soft ? 'bg-white text-black' : 'text-white')}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </span>
-            </div>
-          )}
-          {!manual && !guided && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.autoValidate}
-              onClick={() => updatePrefs({ autoValidate: !prefs.autoValidate })}
-              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-ctl px-1 text-left"
-            >
-              <span className="text-body font-medium">Validation auto à la fin de la série</span>
-              <span aria-hidden className={cx('flex h-8 w-[52px] shrink-0 items-center rounded-full p-1 transition-colors', prefs.autoValidate ? 'justify-end bg-[#34d399]' : 'justify-start bg-white/30')}>
-                <span className="h-6 w-6 rounded-full bg-white" />
-              </span>
-            </button>
-          )}
+          {/* Side by side when the phone lies on its side: there is no height to spare */}
+          <div className="landscape:flex landscape:items-center landscape:gap-8">
+            {!manual && profile.kind !== 'clock' && (
+              <div role="radiogroup" aria-label="Sensibilité" className="mt-2 flex min-h-[44px] items-center justify-between gap-3 px-1 landscape:mt-1 landscape:flex-1">
+                <span className="text-body font-medium">Sensibilité</span>
+                <span className="flex rounded-full bg-white/20 p-1">
+                  {([['Strict', false], ['Tolérant', true]] as const).map(([label, tolerant]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={prefs.tolerant === tolerant}
+                      onClick={() => updatePrefs({ tolerant })}
+                      className={cx('hit-44 min-h-[36px] rounded-full px-4 text-body font-semibold', prefs.tolerant === tolerant ? 'bg-white text-black' : 'text-white')}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
+            {!manual && !guided && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs.autoValidate}
+                onClick={() => updatePrefs({ autoValidate: !prefs.autoValidate })}
+                className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-ctl px-1 text-left landscape:mt-1 landscape:w-auto landscape:flex-1"
+              >
+                <span className="text-body font-medium">Validation auto à la fin de la série</span>
+                <span aria-hidden className={cx('flex h-8 w-[52px] shrink-0 items-center rounded-full p-1 transition-colors', prefs.autoValidate ? 'justify-end bg-[#34d399]' : 'justify-start bg-white/30')}>
+                  <span className="h-6 w-6 rounded-full bg-white" />
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {children}
