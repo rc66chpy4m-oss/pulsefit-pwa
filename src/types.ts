@@ -149,6 +149,8 @@ export interface AppSettings {
   appleShortcutName: string;
   soundEnabled: boolean;
   defaultRestSeconds: number;
+  /** Runs the Apple Health shortcut at the end of each workout. Absent in older data = on */
+  autoHealthSync?: boolean;
 }
 
 export interface DailyGoals {
@@ -293,6 +295,8 @@ export interface CompletedWorkout {
   exercises: CompletedExerciseLog[];
   personalRecordsHit: string[];
   nextAdjustmentsSummary: string[];
+  /** Handed over to the Apple Health shortcut */
+  healthSynced?: boolean;
 }
 
 export interface PersonalRecord {

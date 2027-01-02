@@ -23,6 +23,16 @@ export async function setNativeKeepAwake(on: boolean): Promise<void> {
   await (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep());
 }
 
+/** Works without a tap, unlike the clipboard of a web page */
+export async function copyNative(text: string): Promise<void> {
+  const { Clipboard } = await import('@capacitor/clipboard');
+  await Clipboard.write({ string: text });
+}
+
+/** iPhone or iPad, in the app or in Safari: the only place where Shortcuts exists */
+export const hasShortcuts = (): boolean =>
+  isNative() || /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 /** Light text over the dark theme, dark text over the light one */
 export function setNativeStatusBar(theme: 'dark' | 'light'): void {
   import('@capacitor/status-bar')

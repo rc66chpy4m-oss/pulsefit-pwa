@@ -20,7 +20,7 @@ interface TodayTabProps {
   pausedWorkout: ActiveWorkoutSnapshot | null;
   onResumeWorkout: () => void;
   onDiscardWorkout: () => void;
-  onStartSession: (programId: string, session: WorkoutSession) => void;
+  onStartSession: (programId: string, session: WorkoutSession, camera?: boolean) => void;
   onIncrementDailyChallenge: (delta: number) => void;
   /** Camera outside a workout: choice of a max test, or straight to the daily challenge */
   onOpenCamera: (start: 'menu' | 'challenge') => void;
@@ -204,6 +204,9 @@ export const TodayTab: React.FC<TodayTabProps> = ({
             >
               Lancer la séance
             </Button>
+            <Button size="lg" block icon={Camera} className="mt-2" onClick={() => onStartSession(activeProgram.id, todaySession, true)}>
+              Lancer l’entraînement en mode Caméra IA
+            </Button>
           </Card>
         ) : (
           <Card>
@@ -259,7 +262,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
             </div>
             {challengeExerciseId(data) && (
               <Button size="sm" variant="tinted" icon={Camera} block className="mt-2" onClick={() => onOpenCamera('challenge')}>
-                Compter avec la caméra IA
+                Compter à la caméra IA
               </Button>
             )}
           </Card>

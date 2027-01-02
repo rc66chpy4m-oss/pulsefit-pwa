@@ -1,4 +1,5 @@
 import { CompletedWorkout, HealthMetricEntry, getTodayDateString } from '../types';
+import { copyNative, isNative } from './native';
 
 export interface AppleHealthExportPayload {
   workoutType: string;
@@ -39,7 +40,12 @@ export async function sendWorkoutToAppleHealth(
   const url = buildShortcutUrl(shortcutName, payload);
   let copied = false;
 
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+  if (isNative()) {
+    copied = await copyNative(JSON.stringify(payload)).then(
+      () => true,
+      () => false
+    );
+  } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     try {
       await navigator.clipboard.writeText(JSON.stringify(payload));
       copied = true;
@@ -54,6 +60,23 @@ export async function sendWorkoutToAppleHealth(
   } catch {
     return { ok: false, copiedToClipboard: copied, url };
   }
+}
+
+/** Resolves to true when the phone really left for Shortcuts, which is all an app can know about it */
+export function leftForShortcuts(waitMs = 15_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (left: boolean) => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onChange);
+      resolve(left);
+    };
+    const onChange = () => {
+      if (document.hidden) finish(true);
+    };
+    const timer = window.setTimeout(() => finish(false), waitMs);
+    document.addEventListener('visibilitychange', onChange);
+    onChange();
+  });
 }
 
 /**

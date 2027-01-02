@@ -3,7 +3,8 @@
  * Colors are RGB channels so Tailwind can apply opacity: bg-accent/15, text-ink-2...
  * Dark is the default. <html data-theme="light"> switches the whole app.
  */
-:root {
+:root,
+.theme-dark {
   color-scheme: dark;
 
   /* Surfaces: page < surface < raised */

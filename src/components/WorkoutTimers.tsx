@@ -12,7 +12,7 @@ export function formatClock(seconds: number): string {
  * Counts down to a timestamp, so it stays right when iOS suspends the page.
  * Re-renders once per second, and only the component that uses it.
  */
-function useCountdown(endTime: number | null, onTick?: (second: number) => void, onEnd?: () => void): number {
+export function useCountdown(endTime: number | null, onTick?: (second: number) => void, onEnd?: () => void): number {
   const [remaining, setRemaining] = useState(() =>
     endTime ? Math.max(0, Math.ceil((endTime - Date.now()) / 1000)) : 0
   );

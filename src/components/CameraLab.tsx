@@ -38,13 +38,16 @@ export const CameraLab: React.FC<CameraLabProps> = ({ data, start, onSaveTest, o
 
   if (job && result === null) {
     const exercise = getExerciseById((job.kind === 'test' ? job.test.exerciseId : challengeId) ?? '');
-    const profile = exercise && getCameraProfile(exercise.id);
-    if (!exercise || !profile) return null;
+    if (!exercise) return null;
     return (
       <CameraCoachModal
-        exerciseName={job.kind === 'test' ? `Test Max : ${exercise.name}` : `Défi du jour : ${challengeExercise}`}
-        profile={profile}
-        goal={job.kind === 'challenge' && left > 0 ? left : null}
+        task={{
+          key: job.kind === 'test' ? job.test.id : 'challenge',
+          title: exercise.name,
+          subtitle: job.kind === 'test' ? 'Test Max' : 'Défi du jour',
+          profile: getCameraProfile(exercise.id, exercise.isTimed),
+          goal: job.kind === 'challenge' && left > 0 ? left : null,
+        }}
         soundEnabled={data.settings.soundEnabled}
         onResult={(value) => {
           if (value > 0) setResult(value);

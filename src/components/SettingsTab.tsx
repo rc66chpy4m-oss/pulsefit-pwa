@@ -294,6 +294,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 OK
               </Button>
             </div>
+            <div className="mt-2">
+              <SwitchRow
+                label="Synchroniser automatiquement avec Apple Santé à la fin de chaque séance"
+                hint="Lance ton raccourci tout seul, environ une seconde après la fin de la séance."
+                checked={data.settings.autoHealthSync !== false && data.settings.appleShortcutName.trim() !== ''}
+                onChange={() => onUpdateSettings({ autoHealthSync: data.settings.autoHealthSync === false })}
+              />
+            </div>
+            <p className="mt-2 text-sub text-ink-2">
+              Pour revenir tout seul dans PulseFit, ajoute l’action <strong className="font-semibold text-ink">Ouvrir l’app → PulseFit</strong> à la
+              toute fin du raccourci <code className="text-ink">{data.settings.appleShortcutName}</code>.
+            </p>
             <p className="mt-3 text-sub text-ink-2">
               Astuce import auto depuis une montre connectée : ouvre PulseFit avec{' '}
               <code className="break-all text-ink">{importSampleUrl.slice(0, 56)}…</code>

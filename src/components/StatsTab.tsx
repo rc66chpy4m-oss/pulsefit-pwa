@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, Camera, Check, HeartPulse, Scale, TrendingUp, Trophy } from 'lucide-react';
+import { Activity, Camera, Check, HeartPulse, History, Scale, TrendingUp, Trophy } from 'lucide-react';
 import { getPhotoMilestones } from '../engine/progression';
 import { cx } from '../lib/cx';
 import { formatShortDate, localDayOfIso, toLocalDateKey } from '../lib/dates';
 import { parseHealthImport } from '../services/appleHealth';
-import { AppData, BenchmarkEntry, HealthMetricEntry, getTodayDateString } from '../types';
-import { Button } from '../ui/Button';
+import { AppData, BenchmarkEntry, CompletedWorkout, HealthMetricEntry, getTodayDateString } from '../types';
+import { Button, IconButton } from '../ui/Button';
 import { ColumnChart, LineChart } from '../ui/Charts';
 import { NumberField } from '../ui/Controls';
 import { Badge, Card, EmptyState, PageHeader, Stat } from '../ui/Layout';
@@ -16,6 +16,7 @@ interface StatsTabProps {
   initialOpenBenchmark?: boolean;
   /** Max tests counted by the camera */
   onOpenCamera: () => void;
+  onResendToHealth: (workout: CompletedWorkout) => void;
   onAddWeight: (weightKg: number) => void;
   onAddBenchmark: (entry: BenchmarkEntry) => void;
   onCompletePhotoMilestone: (id: string) => void;
@@ -33,6 +34,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   data,
   initialOpenBenchmark = false,
   onOpenCamera,
+  onResendToHealth,
   onAddWeight,
   onAddBenchmark,
   onCompletePhotoMilestone,
@@ -135,6 +137,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
         <div className="space-y-5">
           <AttendanceCard data={data} />
+          <HistoryCard data={data} onResend={onResendToHealth} />
           <WeightCard data={data} onAddWeight={onAddWeight} />
           <PhotoCard data={data} onStart={onSetPhotoBaselineToday} onComplete={onCompletePhotoMilestone} />
         </div>
@@ -199,6 +202,36 @@ const AttendanceCard: React.FC<{ data: AppData }> = ({ data }) => {
           </li>
         ))}
       </ol>
+    </Card>
+  );
+};
+
+/* ---------- Past workouts ---------- */
+
+const HistoryCard: React.FC<{ data: AppData; onResend: (workout: CompletedWorkout) => void }> = ({ data, onResend }) => {
+  const [shown, setShown] = useState(5);
+  if (data.workoutHistory.length === 0) return null;
+  return (
+    <Card title="Historique des séances" icon={History}>
+      <ul className="divide-hairline">
+        {data.workoutHistory.slice(0, shown).map((workout) => (
+          <li key={workout.id} className="flex min-h-[60px] items-center justify-between gap-3 py-1.5">
+            <span className="min-w-0">
+              <span className="block truncate text-body font-medium text-ink">{workout.sessionTitle}</span>
+              <span className="tnum block text-sub text-ink-2">
+                {formatShortDate(workout.date)} · {workout.durationMinutes} min · {workout.totalReps} reps
+                {workout.healthSynced ? ' · Apple Santé ✓' : ''}
+              </span>
+            </span>
+            <IconButton icon={HeartPulse} label={`Renvoyer vers Apple Santé : ${workout.sessionTitle}, ${formatShortDate(workout.date)}`} onClick={() => onResend(workout)} />
+          </li>
+        ))}
+      </ul>
+      {data.workoutHistory.length > shown && (
+        <Button variant="plain" size="sm" block onClick={() => setShown((n) => n + 10)}>
+          Voir plus
+        </Button>
+      )}
     </Card>
   );
 };

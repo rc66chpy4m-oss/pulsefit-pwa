@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { SideNav, TabBar, TabId, TopBar } from './components/AppNav';
 import { TodayTab } from './components/TodayTab';
 import { getEffectiveGoogleClientId } from './config';
@@ -9,7 +9,13 @@ import { applyProgressiveOverload, computeStreakDays } from './engine/progressio
 import { lazyView, whenIdle } from './lib/lazyView';
 import { useThemePreference } from './lib/theme';
 import { ActiveWorkoutSnapshot, clearActiveWorkout, loadActiveWorkout } from './services/activeWorkoutStore';
-import { extractHealthImportFromUrl, mergeHealthMetrics, readHealthImport } from './services/appleHealth';
+import {
+  extractHealthImportFromUrl,
+  leftForShortcuts,
+  mergeHealthMetrics,
+  readHealthImport,
+  sendWorkoutToAppleHealth,
+} from './services/appleHealth';
 import { unlockAudio } from './services/audio';
 import {
   clearDriveToken,
@@ -56,6 +62,8 @@ interface WorkoutLaunch {
   programId: string;
   session: WorkoutSession;
   resume?: ActiveWorkoutSnapshot;
+  /** Workout led by the camera */
+  camera?: boolean;
 }
 
 const VersionList: React.FC<{ local: AppData; remote: AppData }> = ({ local, remote }) => (
@@ -78,6 +86,9 @@ const VersionList: React.FC<{ local: AppData; remote: AppData }> = ({ local, rem
 
 export const App: React.FC = () => {
   const [data, setData] = useState<AppData>(() => loadAppData());
+  /** Always the last saved version, for what happens while another app is in front */
+  const latestData = useRef(data);
+  latestData.current = data;
   const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => loadSyncMeta());
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !data.onboardingCompleted);
@@ -104,6 +115,7 @@ export const App: React.FC = () => {
 
   const persistData = useCallback((next: AppData, touchModified = true) => {
     const saved = saveAppData(next, touchModified);
+    latestData.current = saved;
     setData(saved);
     if (touchModified) {
       setSyncMeta((prev) => {
@@ -395,13 +407,13 @@ export const App: React.FC = () => {
     setWorkout(launch);
   };
 
-  const requestWorkout = (programId: string, session: WorkoutSession) => {
+  const requestWorkout = (programId: string, session: WorkoutSession, camera = false) => {
     if (!session.exercises.some((pe) => getExerciseById(pe.exerciseId))) {
       notify('Cette séance est vide : ajoute des exercices dans l’Éditeur.');
       return;
     }
-    if (pausedWorkout) setLaunchToConfirm({ programId, session });
-    else openWorkout({ programId, session });
+    if (pausedWorkout) setLaunchToConfirm({ programId, session, camera });
+    else openWorkout({ programId, session, camera });
   };
 
   const addToChallenge = (delta: number) => {
@@ -432,33 +444,56 @@ export const App: React.FC = () => {
     setPausedWorkout(null);
   };
 
-  const handleFinishWorkout = async (completed: CompletedWorkout, shouldSyncDrive: boolean) => {
-    const overload = applyProgressiveOverload(data.programs, data.personalRecords, completed);
+  /** As soon as the last set is done: closing the app right after loses nothing */
+  const saveWorkout = (completed: CompletedWorkout) => {
+    const current = latestData.current;
+    clearActiveWorkout();
+    if (current.workoutHistory.some(({ id }) => id === completed.id)) return;
+    const overload = applyProgressiveOverload(current.programs, current.personalRecords, completed);
     const enrichedWorkout: CompletedWorkout = {
       ...completed,
       personalRecordsHit: overload.personalRecordsHit,
       nextAdjustmentsSummary: overload.nextAdjustmentsSummary,
     };
 
-    const nextHistory = [enrichedWorkout, ...data.workoutHistory];
-    const next: AppData = {
-      ...data,
-      programs: overload.updatedPrograms,
-      personalRecords: overload.updatedPersonalRecords,
-      workoutHistory: nextHistory,
-      dailyGoals: {
-        ...data.dailyGoals,
-        streakDays: computeStreakDays(nextHistory),
+    const nextHistory = [enrichedWorkout, ...current.workoutHistory];
+    persistData(
+      {
+        ...current,
+        programs: overload.updatedPrograms,
+        personalRecords: overload.updatedPersonalRecords,
+        workoutHistory: nextHistory,
+        dailyGoals: {
+          ...current.dailyGoals,
+          streakDays: computeStreakDays(nextHistory),
+        },
       },
-    };
+      true
+    );
+  };
 
-    const saved = persistData(next, true);
-    clearActiveWorkout();
+  const markHealthSynced = (workoutId: string) => {
+    const current = latestData.current;
+    persistData(
+      { ...current, workoutHistory: current.workoutHistory.map((w) => (w.id === workoutId ? { ...w, healthSynced: true } : w)) },
+      true
+    );
+  };
+
+  const resendToHealth = async (completed: CompletedWorkout) => {
+    notify('Envoi vers Apple Santé…');
+    const left = leftForShortcuts();
+    const { copiedToClipboard } = await sendWorkoutToAppleHealth(completed, latestData.current.settings.appleShortcutName);
+    if (await left) markHealthSynced(completed.id);
+    else notify(copiedToClipboard ? 'Raccourcis ne s’est pas ouvert. Le JSON est copié.' : 'Raccourcis ne s’est pas ouvert.');
+  };
+
+  const handleFinishWorkout = async (shouldSyncDrive: boolean) => {
     setWorkout(null);
     selectTab('today');
 
     if (shouldSyncDrive) {
-      await performDriveSync(saved);
+      await performDriveSync(latestData.current);
     } else {
       notify('Séance sauvegardée en local !');
     }
@@ -561,6 +596,7 @@ export const App: React.FC = () => {
                     data={data}
                     initialOpenBenchmark={openBenchmarkFromToday}
                     onOpenCamera={() => openCameraLab('menu')}
+                    onResendToHealth={(completed) => void resendToHealth(completed)}
                     onAddWeight={(weightKg) => {
                       const today = getTodayDateString();
                       const hist = data.bodyTracking.weightHistory.filter((w) => w.date !== today);
@@ -689,6 +725,9 @@ export const App: React.FC = () => {
             programId={workout.programId}
             session={workout.session}
             resume={workout.resume}
+            startWithCamera={workout.camera}
+            onSaveWorkout={saveWorkout}
+            onHealthSynced={markHealthSynced}
             onFinishWorkout={handleFinishWorkout}
             onPause={() => {
               setWorkout(null);

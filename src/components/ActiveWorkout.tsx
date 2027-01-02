@@ -19,17 +19,20 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { getEffectiveGoogleClientId } from '../config';
-import { getCameraProfile, isMeasured } from '../data/cameraCoach';
+import { getCameraProfile } from '../data/cameraCoach';
 import { getExerciseById } from '../data/exercises';
+import { adjustLastSet, logSets, nextOpenExercise, setDoneText } from '../engine/guidedWorkout';
 import { applyProgressiveOverload } from '../engine/progression';
 import { EACH_SIDE, restSecondsFor, sessionMinutes } from '../engine/timing';
 import { cx } from '../lib/cx';
 import { lazyView, whenIdle } from '../lib/lazyView';
 import { ActiveWorkoutSnapshot, WorkingExercise, saveActiveWorkout } from '../services/activeWorkoutStore';
-import { sendWorkoutToAppleHealth } from '../services/appleHealth';
+import { leftForShortcuts, sendWorkoutToAppleHealth } from '../services/appleHealth';
 import { playSetValidatedBeep, playWorkoutCompleteFanfare, triggerHaptic, unlockAudio } from '../services/audio';
+import { loadCameraPrefs } from '../services/cameraPrefs';
 import { isDriveSupported } from '../services/googleDrive';
-import { unlockVoice } from '../services/voice';
+import { hasShortcuts } from '../services/native';
+import { speak, unlockVoice } from '../services/voice';
 import { disableWakeLock, enableWakeLock } from '../services/wakeLock';
 import {
   AppData,
@@ -37,7 +40,6 @@ import {
   CompletedWorkout,
   EnergyCheckIn,
   RpeFeedback,
-  SetLog,
   WorkoutSession,
 } from '../types';
 import { Button, IconButton } from '../ui/Button';
@@ -45,6 +47,7 @@ import { Stepper } from '../ui/Controls';
 import { Card, ProgressBar, Stat } from '../ui/Layout';
 import { AlertDialog, DialogAction } from '../ui/Sheet';
 import { Toast } from '../ui/Toast';
+import { CameraRest } from './CameraRest';
 import { ExercisePreview } from './ExercisePlayer';
 import { HoldTimer, RestTimer } from './WorkoutTimers';
 
@@ -59,7 +62,12 @@ interface ActiveWorkoutProps {
   programId: string;
   session: WorkoutSession;
   resume?: ActiveWorkoutSnapshot;
-  onFinishWorkout: (completed: CompletedWorkout, shouldSyncDrive: boolean) => Promise<void>;
+  /** Started from "mode Caméra IA" */
+  startWithCamera?: boolean;
+  /** Called as soon as the workout is over. Calling it twice for the same workout saves it once. */
+  onSaveWorkout: (completed: CompletedWorkout) => void;
+  onHealthSynced: (workoutId: string) => void;
+  onFinishWorkout: (shouldSyncDrive: boolean) => Promise<void>;
   /** Leaves the workout; its progress stays saved */
   onPause: () => void;
   /** Leaves the workout and forgets it */
@@ -134,6 +142,9 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
   programId,
   session,
   resume,
+  startWithCamera = false,
+  onSaveWorkout,
+  onHealthSynced,
   onFinishWorkout,
   onPause,
   onAbandon,
@@ -157,6 +168,11 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
   const [tutorialExId, setTutorialExId] = useState<string | null>(null);
   const [tutorialUsed, setTutorialUsed] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  /** The camera leads the whole workout: sets, rests, next exercise */
+  const [cameraMode, setCameraMode] = useState(startWithCamera);
+  /** Exercise of the last saved set, during the rest that follows */
+  const [doneIndex, setDoneIndex] = useState(0);
+  const [cameraAwake, setCameraAwake] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [undo, setUndo] = useState<{
     items: WorkingExercise[];
@@ -195,7 +211,8 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
 
   // Save after every step and when the phone locks, so a closed app never loses a workout
   useEffect(() => {
-    if (stage === 'checkin' || items.length === 0) return;
+    // Once finished, the workout is already in the history
+    if (stage !== 'active' || items.length === 0) return;
     const save = () =>
       saveActiveWorkout({
         version: 1,
@@ -313,20 +330,6 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     setUndo(null);
   };
 
-  const logSets = (count: number, value = inputValue): WorkingExercise[] => {
-    const timestamp = new Date().toISOString();
-    return items.map((item, index) => {
-      if (index !== currentIndex) return item;
-      const added: SetLog[] = Array.from({ length: count }, (_, i) => ({
-        setNumber: item.logs.length + i + 1,
-        value: Math.max(1, value),
-        completed: true,
-        timestamp,
-      }));
-      return { ...item, logs: [...item.logs, ...added] };
-    });
-  };
-
   /** Main exercises then ask how it felt: that answer drives the next session's targets. */
   const afterSets = (nextItems: WorkingExercise[]) => {
     const item = nextItems[currentIndex];
@@ -345,7 +348,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     unlockAudio();
     playSetValidatedBeep(soundEnabled);
     triggerHaptic(35);
-    const nextItems = logSets(1, value);
+    const nextItems = logSets(items, currentIndex, value);
     setItems(nextItems);
     afterSets(nextItems);
   };
@@ -360,7 +363,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     setUndo({ items, index: currentIndex, restEndTime, label: `${currentDef?.name ?? 'Exercice'} validé` });
     undoTimer.current = window.setTimeout(() => setUndo(null), 4000);
 
-    const nextItems = logSets(Math.max(0, currentItem.sets - currentItem.logs.length));
+    const nextItems = logSets(items, currentIndex, inputValue, Math.max(0, currentItem.sets - currentItem.logs.length));
     setItems(nextItems);
     afterSets(nextItems);
   };
@@ -378,6 +381,55 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     if (value < 1) return;
     if (validated) handleValidateSingleSet(value);
     else setInputValue(value);
+  };
+
+  const say = (text: string) => {
+    if (loadCameraPrefs().voice) speak(text, true);
+  };
+
+  /* ---------- Workout led by the camera ---------- */
+
+  const startCameraMode = () => {
+    unlockAudio();
+    unlockVoice();
+    clearUndo();
+    // An exercise that only waits for its rating is over
+    const index = nextOpenExercise(items, currentIndex);
+    if (index === null) {
+      finalizeSession(items);
+      return;
+    }
+    if (index !== currentIndex) goTo(index);
+    setDoneIndex(items[index].logs.length > 0 ? index : Math.max(0, index - 1));
+    setCameraAwake(false);
+    setCameraMode(true);
+  };
+
+  /** Same workout, by hand: nothing that was saved is lost */
+  const leaveCameraMode = (value = 0) => {
+    setCameraMode(false);
+    if (value > 0) setInputValue(value);
+  };
+
+  const handleGuidedResult = (value: number, validated: boolean) => {
+    if (!validated) {
+      leaveCameraMode(value);
+      return;
+    }
+    playSetValidatedBeep(soundEnabled);
+    const nextItems = logSets(items, currentIndex, value);
+    const next = nextOpenExercise(nextItems, currentIndex);
+    say(setDoneText(nextItems, currentIndex, next));
+    setItems(nextItems);
+    if (next === null) {
+      finalizeSession(nextItems);
+      return;
+    }
+    const { restSeconds } = nextItems[currentIndex];
+    setDoneIndex(currentIndex);
+    setCameraAwake(false);
+    setRestEndTime(restSeconds > 0 ? Date.now() + restSeconds * 1000 : null);
+    goTo(next, nextItems);
   };
 
   const handleUndo = () => {
@@ -417,6 +469,29 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
     setTutorialExId(exerciseId);
   };
 
+  const cameraSwitch = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={cameraMode}
+      onClick={() => setCameraMode((on) => !on)}
+      className={cx(
+        'press press-soft flex min-h-[76px] w-full items-center gap-4 rounded-card border-2 p-4 text-left',
+        cameraMode ? 'border-accent bg-accent/15' : 'border-line/10 bg-surface'
+      )}
+    >
+      <span className={cx('flex h-12 w-12 shrink-0 items-center justify-center rounded-full', cameraMode ? 'bg-accent text-accent-on' : 'bg-accent/15 text-accent-ink')}>
+        {cameraMode ? <Check aria-hidden className="h-6 w-6" strokeWidth={3} /> : <Camera aria-hidden className="h-6 w-6" />}
+      </span>
+      <span>
+        <span className="block text-title3 text-ink">Lancer l’entraînement en mode Caméra IA</span>
+        <span className="block text-sub text-ink-2">
+          {cameraMode ? 'Activé : choisis ton énergie pour commencer.' : 'Mains libres : la caméra compte, valide tes séries et enchaîne les repos.'}
+        </span>
+      </span>
+    </button>
+  );
+
   /* ---------- Stage 1: express check-in ---------- */
   if (stage === 'checkin') {
     return (
@@ -431,6 +506,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
             </p>
           </div>
           <div className="stagger space-y-3">
+            {cameraSwitch}
             {ENERGY_OPTIONS.map(({ id, icon: Icon, tone, title, text }) => (
               <button
                 key={id}
@@ -455,14 +531,17 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
 
   /* ---------- Stage 3: summary ---------- */
   if (stage === 'summary' && completedWorkout) {
-    return <WorkoutSummary data={data} workout={completedWorkout} onFinish={onFinishWorkout} />;
+    return (
+      <WorkoutSummary data={data} workout={completedWorkout} onSave={onSaveWorkout} onHealthSynced={onHealthSynced} onFinish={onFinishWorkout} />
+    );
   }
 
   /* ---------- Stage 2: workout ---------- */
   if (!currentItem || !currentDef) return null;
 
   const unit = currentDef.isTimed ? 's' : '';
-  const cameraProfile = getCameraProfile(currentDef.id);
+  const cameraProfile = getCameraProfile(currentDef.id, currentDef.isTimed);
+  const resting = restEndTime !== null;
   const record = data.personalRecords[currentItem.exerciseId];
   const exerciseDone = currentItem.logs.length >= currentItem.sets;
   const nextDef = isLastExercise ? undefined : getExerciseById(items[currentIndex + 1].exerciseId);
@@ -488,11 +567,14 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                 Exercice {currentIndex + 1} sur {items.length}
               </p>
             </div>
-            <IconButton
-              icon={soundEnabled ? Volume2 : VolumeX}
-              label={soundEnabled ? 'Couper le son' : 'Activer le son'}
-              onClick={onToggleSound}
-            />
+            <div className="flex gap-2">
+              <IconButton icon={Camera} label="Passer en mode Caméra IA" tone="accent" aria-pressed={cameraMode} onClick={startCameraMode} />
+              <IconButton
+                icon={soundEnabled ? Volume2 : VolumeX}
+                label={soundEnabled ? 'Couper le son' : 'Activer le son'}
+                onClick={onToggleSound}
+              />
+            </div>
           </div>
           <ProgressBar label="Progression de la séance" value={progress} />
         </div>
@@ -564,11 +646,9 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
                   {EACH_SIDE.has(currentItem.exerciseId) ? ' par côté' : ''} · Repos {currentItem.restSeconds}s
                 </p>
               </Stepper>
-              {cameraProfile && (
-                <Button variant={isMeasured(cameraProfile) ? 'tinted' : 'neutral'} block icon={Camera} className="mt-4" onClick={openCamera}>
-                  {currentDef.isTimed ? 'Chronométrer avec la caméra IA' : 'Compter avec la caméra IA'}
-                </Button>
-              )}
+              <Button variant="tinted" block icon={Camera} className="mt-4" onClick={openCamera}>
+                Compter à la caméra IA
+              </Button>
               {currentDef.isTimed && (
                 <div className="hairline-t mt-4 pt-4">
                   <HoldTimer
@@ -619,7 +699,7 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
       <div className="bar-glass hairline-t safe-bottom relative shrink-0 px-4 pt-3">
         <Toast message={undo?.label ?? null} action={{ label: 'Annuler', onSelect: handleUndo }} />
         <div className="mx-auto max-w-2xl">
-          {restEndTime !== null && (
+          {resting && !cameraMode && (
             <RestTimer endTime={restEndTime} soundEnabled={soundEnabled} onChange={setRestEndTime} />
           )}
           {exerciseDone && currentItem.phase === 'main' ? (
@@ -675,15 +755,51 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
         actions={leaveActions}
       />
 
-      {cameraOpen && cameraProfile && (
+      {cameraOpen && !cameraMode && (
         <Suspense fallback={null}>
           <CameraCoachModal
-            exerciseName={currentDef.name}
-            profile={cameraProfile}
-            goal={inputValue}
+            task={{ key: 'single', title: currentDef.name, subtitle: `Série ${currentItem.logs.length + 1}/${currentItem.sets}`, profile: cameraProfile, goal: inputValue }}
             soundEnabled={soundEnabled}
             onResult={handleCameraResult}
           />
+        </Suspense>
+      )}
+
+      {cameraMode && !exerciseDone && (
+        <Suspense fallback={<div className="fixed inset-0 z-[9999] bg-black" />}>
+          <CameraCoachModal
+            guided
+            task={{
+              key: `${currentIndex}-${currentItem.exerciseId}-${currentItem.logs.length}`,
+              title: currentDef.name,
+              subtitle: `Série ${currentItem.logs.length + 1}/${currentItem.sets} · Exercice ${currentIndex + 1}/${items.length}`,
+              profile: cameraProfile,
+              goal: currentItem.targetValue,
+            }}
+            soundEnabled={soundEnabled}
+            standby={resting ? (cameraAwake ? 'warm' : 'off') : null}
+            onResult={handleGuidedResult}
+          >
+            {resting && (
+              <CameraRest
+                items={items}
+                doneIndex={doneIndex}
+                nextIndex={currentIndex}
+                endTime={restEndTime}
+                soundEnabled={soundEnabled}
+                rpeOptions={RPE_OPTIONS}
+                onAdjust={(delta) => setItems((list) => adjustLastSet(list, doneIndex, delta))}
+                onRate={(rpe) => setItems((list) => list.map((item, i) => (i === doneIndex ? { ...item, rpe } : item)))}
+                onExtend={() => {
+                  setCameraAwake(false);
+                  setRestEndTime((end) => (end ?? Date.now()) + 15_000);
+                }}
+                onWake={() => setCameraAwake(true)}
+                onEnd={() => setRestEndTime(null)}
+                onManual={() => leaveCameraMode()}
+              />
+            )}
+          </CameraCoachModal>
         </Suspense>
       )}
 
@@ -706,16 +822,51 @@ export const ActiveWorkout: React.FC<ActiveWorkoutProps> = ({
 const WorkoutSummary: React.FC<{
   data: AppData;
   workout: CompletedWorkout;
-  onFinish: (workout: CompletedWorkout, shouldSyncDrive: boolean) => Promise<void>;
-}> = ({ data, workout, onFinish }) => {
+  onSave: (workout: CompletedWorkout) => void;
+  onHealthSynced: (workoutId: string) => void;
+  onFinish: (shouldSyncDrive: boolean) => Promise<void>;
+}> = ({ data, workout, onSave, onHealthSynced, onFinish }) => {
   const [saving, setSaving] = useState(false);
   const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+  const shortcutName = data.settings.appleShortcutName.trim();
+  const healthSynced = Boolean(data.workoutHistory.find(({ id }) => id === workout.id)?.healthSynced);
+
+  const sendToHealth = async () => {
+    setHealthFeedback('Envoi vers Apple Santé…');
+    const left = leftForShortcuts();
+    const { copiedToClipboard } = await sendWorkoutToAppleHealth(workout, data.settings.appleShortcutName);
+    if (await left) {
+      onHealthSynced(workout.id);
+      setHealthFeedback('Séance envoyée à Apple Santé.');
+    } else {
+      setHealthFeedback(`Raccourcis ne s’est pas ouvert. Touche « Renvoyer vers Apple Santé »${copiedToClipboard ? ', ou colle le JSON déjà copié' : ''}.`);
+    }
+  };
+  const latest = useRef({ onSave, sendToHealth });
+  latest.current = { onSave, sendToHealth };
+  const sent = useRef(false);
+
+  // Saved first, whatever happens next. Then Apple Health, without a tap.
+  useEffect(() => {
+    latest.current.onSave(workout);
+    const automatic = data.settings.autoHealthSync !== false && shortcutName !== '' && hasShortcuts() && !healthSynced;
+    if (!automatic || sent.current) return;
+    setHealthFeedback('Envoi vers Apple Santé…');
+    const timer = window.setTimeout(() => {
+      sent.current = true;
+      void latest.current.sendToHealth();
+    }, 800);
+    return () => window.clearTimeout(timer);
+    // Once per finished workout
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workout.id]);
+
   const driveReady = isDriveSupported() && getEffectiveGoogleClientId(data.settings.googleClientId) !== '';
 
   const finish = (sync: boolean) => {
     if (saving) return;
     setSaving(true);
-    void onFinish(workout, sync);
+    void onFinish(sync);
   };
 
   return (
@@ -759,17 +910,10 @@ const WorkoutSummary: React.FC<{
           <div>
             <Button
               block
-              icon={HeartPulse}
-              onClick={async () => {
-                const result = await sendWorkoutToAppleHealth(workout, data.settings.appleShortcutName);
-                setHealthFeedback(
-                  result.copiedToClipboard
-                    ? 'Raccourci lancé + JSON copié dans le presse-papiers en secours.'
-                    : 'Ouverture de Raccourcis iOS en cours…'
-                );
-              }}
+              icon={healthSynced ? Check : HeartPulse}
+              onClick={() => void sendToHealth()}
             >
-              Envoyer à Apple Santé
+              {healthSynced || healthFeedback ? 'Renvoyer vers Apple Santé' : 'Envoyer à Apple Santé'}
             </Button>
             {healthFeedback && (
               <p role="status" className="mt-2 text-center text-sub text-ink-2">

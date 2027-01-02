@@ -49,6 +49,8 @@ Sur ton iPhone, ouvre l'app **Raccourcis** et crée un raccourci nommé exacteme
    - Durée : valeur `durationMinutes` minutes
    - Énergie active : valeur `estimatedCalories` kcal
 
+**Envoi automatique** : PulseFit lance ce raccourci tout seul à la fin de chaque séance (désactivable dans **Réglages → Pont Apple Santé**). Ajoute l'action **Ouvrir l'app → PulseFit** à la toute fin du raccourci pour revenir tout seul dans l'application.
+
 *(Optionnel — import inverse depuis Apple Santé vers PulseFit)* : crée un raccourci qui rassemble tes pas / FC repos / calories du jour en JSON et ouvre l'URL :
 `https://rc66chpy4m-oss.github.io/pulsefit-pwa/?healthImport={"date":"2026-12-31","steps":8500,"restingHeartRate":60,"activeCalories":390}`
 (ou colle simplement le JSON dans **Stats → Données Apple Santé → Importer / Coller**).
@@ -62,7 +64,7 @@ Le fichier est compilé automatiquement sur un Mac de GitHub à chaque `push` su
 ### Le télécharger
 
 - **Artifact** : onglet [Actions](https://github.com/rc66chpy4m-oss/pulsefit-pwa/actions/workflows/build-ios-ipa.yml) → dernier build vert → **Artifacts** → `PulseFit-unsigned-ipa`. Il faut être connecté à GitHub ; le fichier arrive dans un `.zip` à décompresser.
-- **Lien direct** (sans connexion, aussi depuis l'iPhone) : **Actions → Build iOS IPA → Run workflow**, coche **« Publier aussi une GitHub Release »**, puis ouvre [Releases](https://github.com/rc66chpy4m-oss/pulsefit-pwa/releases). Un tag `v1.1.0` poussé sur le dépôt fait la même chose.
+- **Lien direct** (sans connexion, aussi depuis l'iPhone) : **Actions → Build iOS IPA → Run workflow**, coche **« Publier aussi une GitHub Release »**, puis ouvre [Releases](https://github.com/rc66chpy4m-oss/pulsefit-pwa/releases). Un tag `v1.2.0` poussé sur le dépôt fait la même chose.
 
 ### Le signer et l'installer depuis Windows
 
@@ -77,12 +79,15 @@ Le fichier est compilé automatiquement sur un Mac de GitHub à chaque `push` su
 
 - **Données séparées** : l'app ne voit pas les données de la version Safari. Transfère-les une fois avec **Réglages → Exporter JSON** dans Safari, puis **Importer JSON** dans l'app.
 - **Google Drive indisponible** : Google bloque sa connexion dans les apps installées. Tes données sont enregistrées sur l'iPhone, avec une copie dans les fichiers de l'app. Sauvegarde-les de temps en temps avec **Exporter JSON**.
-- **Apple Santé** fonctionne comme avant avec le raccourci `LogSportSante`. Pour l'import inverse, ton raccourci doit ouvrir `pulsefit://?healthImport=…` au lieu de l'adresse web.
+- **Apple Santé** fonctionne avec le raccourci `LogSportSante`, lancé tout seul à la fin de chaque séance. Pour l'import inverse, ton raccourci doit ouvrir `pulsefit://?healthImport=…` au lieu de l'adresse web.
 
 ---
 
 ## 5. Coach caméra IA
 
-- Pendant une séance : **Compter avec la caméra IA** (ou **Chronométrer…** pour le gainage). Hors séance : **Aujourd'hui → Caméra libre** et **Objectif du jour**, ou **Stats → Test Max avec la caméra IA**.
-- Cale l'iPhone **debout**, à environ 2 m, avec tout le corps visible. De profil pour les pompes, les dips et la planche ; de profil ou de trois quarts pour les squats ; de face pour les tractions.
+- **Toute la séance** : **Aujourd'hui → Lancer l'entraînement en mode Caméra IA**. Chaque série se valide toute seule (objectif atteint, ou 4 secondes immobile), puis le repos et la série suivante s'enchaînent. **Quitter caméra / Mode manuel** continue la même séance au doigt.
+- **Un seul exercice** : **Compter à la caméra IA**, disponible sur les 196 exercices. Hors séance : **Caméra libre** et **Objectif du jour**, ou **Stats → Test Max avec la caméra IA**.
+- **Pompes** : pose l'iPhone au sol devant toi ou de profil, incliné vers toi. La tête et les épaules suffisent. Pareil pour tirer, pousser et les exercices de bras, à 1 ou 2 m.
+- **Jambes** : à environ 2 m, avec épaules, hanches et genoux visibles.
+- La **jauge de 0 à 100 %** montre ce que la caméra lit : une répétition compte quand elle dépasse le trait, puis redescend. Si elle n'y arrive pas, choisis **Sensibilité : Souple** ou déplace l'iPhone.
 - L'analyse se fait entièrement sur l'appareil : aucune image n'est enregistrée ni envoyée. Dans la version web, le modèle (environ 16 Mo) se télécharge à la première utilisation puis marche hors-ligne ; l'app iOS le contient déjà.

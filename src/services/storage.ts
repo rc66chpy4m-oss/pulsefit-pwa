@@ -77,6 +77,7 @@ export function createDefaultAppData(): AppData {
       appleShortcutName: DEFAULT_APPLE_SHORTCUT_NAME,
       soundEnabled: true,
       defaultRestSeconds: 75,
+      autoHealthSync: true,
     },
     dailyGoals: {
       targetRepsChallenge: 60,

@@ -1,385 +1,74 @@
-import { CoachProfile, Joint, isHold } from '../data/cameraCoach';
+import { CoachProfile, HoldProfile, RepProfile, Zone, isHold } from '../data/cameraCoach';
+import { IN_DEGREES, LANDMARK, Measures, Metric, PARTS_OF, Part, PoseFollower, PoseFrame, PosePoint, SIDES, Side, VISIBLE } from './poseMeasures';
+import { SwingCounter } from './repCounter';
+
+export { LANDMARK };
+export type { PoseFrame, PosePoint };
 
 /**
  * Turns body landmarks into reps, hold time and advice. No camera, no DOM, no clock of its own:
- * everything comes through update(), so scripts/verify-coach.mjs can replay whole sets.
+ * everything comes through update(), so scripts/verify-coach.mjs can replay whole workouts.
+ *
+ * Two rules come before everything else: never keep somebody waiting because a part of the body that is not
+ * needed is out of the picture, and never refuse a rep because of an advice about posture.
  */
 
-/** MediaPipe landmark. Image points: 0..1 from the top left. World points: meters from the hips, y down */
-export interface PosePoint {
-  x: number;
-  y: number;
-  z: number;
-  visibility?: number;
-}
-
-export interface PoseFrame {
-  image: PosePoint[];
-  world: PosePoint[];
-  /** Width / height of the picture */
-  aspect: number;
-}
-
-type Side = 'L' | 'R';
-const SIDES: readonly Side[] = ['L', 'R'];
-
-/** Landmark numbers: [left, right] */
-export const LANDMARK = {
-  nose: 0,
-  shoulder: { L: 11, R: 12 },
-  elbow: { L: 13, R: 14 },
-  wrist: { L: 15, R: 16 },
-  hip: { L: 23, R: 24 },
-  knee: { L: 25, R: 26 },
-  ankle: { L: 27, R: 28 },
-} as const;
-type Part = 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle';
-const PARTS: readonly Part[] = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'];
-
-/** Points before, at and after each joint */
-const ANGLES: Record<Joint, readonly [Part, Part, Part]> = {
-  elbow: ['shoulder', 'elbow', 'wrist'],
-  shoulder: ['hip', 'shoulder', 'elbow'],
-  hip: ['shoulder', 'hip', 'knee'],
-  knee: ['hip', 'knee', 'ankle'],
-};
-
-/** Joints that decide whether a rep or a second counts */
+/** Joints that decide whether a rep or a second counts, highlighted on the picture */
 export function activeParts(profile: CoachProfile): readonly Part[] {
-  if (profile.kind === 'cycle') return ANGLES[profile.joint];
-  if (profile.kind === 'squat' || profile.kind === 'wallsit') return ANGLES.knee;
-  if (profile.kind === 'plank') return ['shoulder', 'hip', 'ankle'];
-  return profile.kind === 'timer' ? [] : ANGLES.elbow;
-}
-
-/* ---------- Smoothing ---------- */
-
-const SMOOTHING_MS = 70;
-const LOST_MS = 500;
-
-/** Moving average of every landmark, weighted by elapsed time so it behaves the same at 15 or 60 fps */
-class Smoother {
-  private image: PosePoint[] = [];
-  private world: PosePoint[] = [];
-  private at = -Infinity;
-
-  next(frame: PoseFrame, now: number): PoseFrame {
-    const gap = now - this.at;
-    this.at = now;
-    const weight = gap > LOST_MS ? 1 : 1 - Math.exp(-gap / SMOOTHING_MS);
-    const blend = (old: PosePoint[], fresh: PosePoint[]) =>
-      fresh.map((p, i) => {
-        const o = old[i];
-        if (!o || weight === 1) return { ...p };
-        const mix = (a: number, b: number) => a + (b - a) * weight;
-        return { x: mix(o.x, p.x), y: mix(o.y, p.y), z: mix(o.z, p.z), visibility: mix(o.visibility ?? 0, p.visibility ?? 0) };
-      });
-    this.image = blend(this.image, frame.image);
-    this.world = blend(this.world, frame.world);
-    return { image: this.image, world: this.world, aspect: frame.aspect };
-  }
-}
-
-/* ---------- Measures ---------- */
-
-const DEG = 180 / Math.PI;
-const minus = (a: PosePoint, b: PosePoint): PosePoint => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const middle = (a: PosePoint, b: PosePoint): PosePoint => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
-const length = (v: PosePoint) => Math.hypot(v.x, v.y, v.z);
-const dot = (a: PosePoint, b: PosePoint) => a.x * b.x + a.y * b.y + a.z * b.z;
-const between = (u: PosePoint, v: PosePoint) =>
-  Math.acos(Math.max(-1, Math.min(1, dot(u, v) / (length(u) * length(v) || 1)))) * DEG;
-const angleAt = (a: PosePoint, b: PosePoint, c: PosePoint) => between(minus(a, b), minus(c, b));
-
-interface Spot {
-  world: PosePoint;
-  flat: { x: number; y: number };
-}
-
-interface Measures {
-  angle: Record<Joint, Record<Side, number>>;
-  /** How well each joint is seen, 0..1 */
-  seen: Record<Joint, Record<Side, number>>;
-  /** Trunk from vertical: 0 standing, 90 lying, 180 upside down */
-  lean: number;
-  /** Shoulder – hip – ankle (or knee) angle, and how far the hips are under that line in meters */
-  line: Record<'ankle' | 'knee', { angle: number; sag: number }>;
-  /** Meters */
-  wristsAboveShoulders: number;
-  shouldersAboveElbow: number;
-  chinOverHands: boolean;
-  /** Leg that carries the body */
-  planted: Side;
-  /** Position in the picture, in meters */
-  at: Record<'shoulder' | 'hip', { x: number; y: number }>;
-  points: { x: number; y: number }[];
-}
-
-function measure({ image, world, aspect }: PoseFrame): Measures {
-  const w = (part: Part, side: Side) => world[LANDMARK[part][side]];
-  const visibility = (part: Part, side: Side) => image[LANDMARK[part][side]].visibility ?? 0;
-  const perJoint = <T,>(read: (parts: readonly [Part, Part, Part], side: Side) => T) =>
-    Object.fromEntries(
-      (Object.keys(ANGLES) as Joint[]).map((joint) => [joint, { L: read(ANGLES[joint], 'L'), R: read(ANGLES[joint], 'R') }])
-    ) as Record<Joint, Record<Side, T>>;
-
-  const mid = (part: Part) => middle(w(part, 'L'), w(part, 'R'));
-  const shoulders = mid('shoulder');
-  const hips = mid('hip');
-  const trunk = minus(shoulders, hips);
-
-  // Picture height in meters: the limb seen with the least foreshortening gives the scale
-  const flat = (i: number) => ({ x: image[i].x * aspect, y: image[i].y });
-  let perMeter = 0.01;
-  for (const side of SIDES) {
-    for (const [a, b] of [['shoulder', 'hip'], ['hip', 'knee'], ['knee', 'ankle'], ['shoulder', 'elbow']] as const) {
-      const real = length(minus(w(a, side), w(b, side)));
-      const p = flat(LANDMARK[a][side]);
-      const q = flat(LANDMARK[b][side]);
-      if (real > 0.1) perMeter = Math.max(perMeter, Math.hypot(p.x - q.x, p.y - q.y) / real);
-    }
-  }
-
-  /**
-   * The detector's 3D angles are squeezed: an arm bent at 40 degrees is reported around 80, a straight one
-   * around 155. In the picture they are exact, as long as both segments are seen without foreshortening.
-   * So: the picture when the limb is flat in front of the camera, 3D when it points toward it.
-   */
-  const fused = (points: readonly [Spot, Spot, Spot]) => {
-    const [a, b, c] = points;
-    const spatial = angleAt(a.world, b.world, c.world);
-    const shown = (p: Spot, q: Spot) =>
-      Math.hypot(p.flat.x - q.flat.x, p.flat.y - q.flat.y) / perMeter / (length(minus(p.world, q.world)) || 1);
-    const trust = Math.max(0, Math.min(1, (Math.min(shown(a, b), shown(c, b)) - 0.45) / 0.3));
-    if (trust === 0) return spatial;
-    const plane = (p: Spot) => ({ x: p.flat.x - b.flat.x, y: p.flat.y - b.flat.y, z: 0 });
-    return spatial + (between(plane(a), plane(c)) - spatial) * trust;
-  };
-  const spot = (part: Part, side: Side): Spot => ({ world: w(part, side), flat: flat(LANDMARK[part][side]) });
-  const midSpot = (part: Part): Spot => {
-    const [l, r] = [flat(LANDMARK[part].L), flat(LANDMARK[part].R)];
-    return { world: mid(part), flat: { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 } };
-  };
-
-  const lineTo = (end: 'ankle' | 'knee') => {
-    const foot = mid(end);
-    const axis = minus(foot, shoulders);
-    const toHip = minus(hips, shoulders);
-    const along = dot(toHip, axis) / (dot(axis, axis) || 1);
-    return { angle: fused([midSpot('shoulder'), midSpot('hip'), midSpot(end)]), sag: toHip.y - along * axis.y };
-  };
-
-  const inMeters = (part: Part) => {
-    const [l, r] = [flat(LANDMARK[part].L), flat(LANDMARK[part].R)];
-    return { x: (l.x + r.x) / 2 / perMeter, y: (l.y + r.y) / 2 / perMeter };
-  };
-
-  return {
-    angle: perJoint(([a, b, c], side) => fused([spot(a, side), spot(b, side), spot(c, side)])),
-    seen: perJoint((parts, side) => Math.min(...parts.map((part) => visibility(part, side)))),
-    lean: between(trunk, { x: 0, y: -1, z: 0 }),
-    line: { ankle: lineTo('ankle'), knee: lineTo('knee') },
-    wristsAboveShoulders: shoulders.y - mid('wrist').y,
-    shouldersAboveElbow: Math.max(...SIDES.map((side) => w('elbow', side).y - w('shoulder', side).y)),
-    chinOverHands: world[LANDMARK.nose].y + 0.06 < mid('wrist').y,
-    planted: w('ankle', 'L').y > w('ankle', 'R').y ? 'L' : 'R',
-    at: { shoulder: inMeters('shoulder'), hip: inMeters('hip') },
-    points: PARTS.map(inMeters),
-  };
-}
-
-/** Both sides, trusting the one the camera sees best (the far arm is often guessed) */
-function average(m: Measures, joint: Joint): number {
-  const [l, r] = SIDES.map((side) => Math.max(0.02, m.seen[joint][side]) ** 3);
-  return (m.angle[joint].L * l + m.angle[joint].R * r) / (l + r);
-}
-
-type Measured = Extract<CoachProfile, { low: number }>;
-
-/** The one angle that decides, for exercises with thresholds */
-function workingAngle(m: Measures, profile: Measured): number {
-  const joint: Joint = profile.kind === 'squat' ? 'knee' : 'elbow';
-  if (profile.side === 'planted') return m.angle[joint][m.planted];
-  return profile.side === 'min' ? Math.min(m.angle[joint].L, m.angle[joint].R) : average(m, joint);
-}
-
-/* ---------- Counting a measured movement ---------- */
-
-const SETTLE_MS = 50;
-const MIN_REP_MS = 500;
-/** Meters the body has to move: bending an arm without moving is not a push-up */
-const MIN_TRAVEL = 0.08;
-
-type RepNews = 'rep' | 'shallow' | 'lockout' | null;
-
-/** Two separate thresholds and a minimum time on each side: a tremor around one of them counts nothing */
-class RepCounter {
-  private bentPhase = false;
-  private since: number | null = null;
-  private lastRep = -Infinity;
-  private nearly = false;
-  private nearlySince: number | null = null;
-  private extreme = NaN;
-  private home: { x: number; y: number } | null = null;
-  private travel = 0;
-
-  constructor(readonly low: number, readonly high: number, private readonly minGap = MIN_REP_MS) {}
-
-  get moving(): boolean {
-    return this.bentPhase;
-  }
-
-  next(angle: number, bent: boolean, at: { x: number; y: number }, now: number): RepNews {
-    const straight = angle > this.high;
-    if (Number.isNaN(this.extreme)) this.extreme = angle;
-    if (this.home) this.travel = Math.max(this.travel, Math.hypot(at.x - this.home.x, at.y - this.home.y));
-
-    if (!this.bentPhase) {
-      if (straight) {
-        // Only for a descent seen from its start, that stopped too early
-        const shallow = this.home !== null && this.extreme < this.high - 30 && this.extreme > this.low;
-        this.extreme = angle;
-        this.home = at;
-        this.travel = 0;
-        this.since = null;
-        return shallow ? 'shallow' : null;
-      }
-      this.extreme = Math.min(this.extreme, angle);
-      if (!bent || this.travel < MIN_TRAVEL) {
-        this.since = null;
-        return null;
-      }
-      this.since ??= now;
-      if (now - this.since < SETTLE_MS) return null;
-      this.bentPhase = true;
-      this.nearly = false;
-      this.nearlySince = null;
-      this.extreme = angle;
-      this.since = null;
-      return null;
-    }
-
-    if (straight) {
-      this.since ??= now;
-      if (now - this.since < SETTLE_MS) return null;
-      this.bentPhase = false;
-      this.extreme = angle;
-      this.home = at;
-      this.travel = 0;
-      this.since = null;
-      if (now - this.lastRep < this.minGap) return null;
-      this.lastRep = now;
-      return 'rep';
-    }
-    this.since = null;
-    // Almost straight for a moment, then down again without finishing. A single wrong picture is not enough.
-    if (angle > Math.max(this.high - 22, this.low + 15)) {
-      this.nearlySince ??= now;
-      if (now - this.nearlySince >= 180) this.nearly = true;
-      this.extreme = Math.max(this.extreme, angle);
-      return null;
-    }
-    this.nearlySince = null;
-    if (!this.nearly || angle > this.extreme - 25) return null;
-    this.nearly = false;
-    this.extreme = angle;
-    return 'lockout';
-  }
-}
-
-/* ---------- Counting any repeated movement ---------- */
-
-/** Smallest swing of a rep in degrees: hips move less than elbows, and are seen better */
-const MIN_SWING: Record<Joint, number> = { elbow: 35, shoulder: 35, knee: 35, hip: 24 };
-const CYCLE_SMOOTHING_MS = 130;
-
-/** Counts round trips of an angle. The expected amplitude follows the reps already done. */
-class CycleCounter {
-  private direction: 1 | -1 | 0 = 0;
-  private away = false;
-  private from = NaN;
-  private peak = 0;
-  private swings: number[] = [];
-  /** Total amplitude, to know which side is working */
-  work = 0;
-  reps = 0;
-  private lastRep = -Infinity;
-  private smooth = NaN;
-  private at = 0;
-
-  constructor(private readonly minSwing: number) {}
-
-  get moving(): boolean {
-    return this.away;
-  }
-
-  private threshold(): number {
-    const sorted = [...this.swings].sort((a, b) => a - b);
-    const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
-    return Math.max(this.minSwing, typical * 0.5);
-  }
-
-  next(measured: number, now: number): boolean {
-    const weight = Number.isNaN(this.smooth) ? 1 : 1 - Math.exp(-(now - this.at) / CYCLE_SMOOTHING_MS);
-    const angle = weight === 1 ? measured : this.smooth + (measured - this.smooth) * weight;
-    this.smooth = angle;
-    this.at = now;
-    if (Number.isNaN(this.from)) this.from = angle;
-    if (!this.away) {
-      const shift = angle - this.from;
-      if (this.direction !== 0 && shift * this.direction < 0) {
-        this.from = angle;
-        return false;
-      }
-      if (Math.abs(shift) < this.threshold()) return false;
-      if (this.direction === 0) this.direction = shift > 0 ? 1 : -1;
-      this.away = true;
-      this.peak = angle;
-      return false;
-    }
-    if ((angle - this.peak) * this.direction > 0) this.peak = angle;
-    const swing = Math.abs(this.peak - this.from);
-    if (Math.abs(this.peak - angle) < swing * 0.7 || now - this.lastRep < MIN_REP_MS) return false;
-    this.away = false;
-    this.from = angle;
-    this.swings = [...this.swings.slice(-8), swing];
-    this.work += swing;
-    this.reps++;
-    this.lastRep = now;
-    return true;
-  }
+  if (profile.kind === 'reps') return [...new Set(profile.signals.flatMap(({ of }) => PARTS_OF[of]))];
+  if (profile.kind === 'clock') return [];
+  return profile.pose === 'wallsit' ? ['hip', 'knee', 'ankle'] : ['shoulder', 'hip', 'ankle'];
 }
 
 /* ---------- Texts ---------- */
 
-const CUES: Record<CoachProfile['kind'], { shallow: string; lockout: string }> = {
-  pushup: { shallow: 'Descends plus bas', lockout: 'Tends bien les bras' },
-  pullup: { shallow: 'Monte plus haut', lockout: 'Redescends bras tendus' },
-  dip: { shallow: 'Descends plus bas', lockout: 'Tends bien les bras' },
-  squat: { shallow: 'Plus bas !', lockout: 'Remonte complètement' },
-  plank: { shallow: '', lockout: '' },
-  wallsit: { shallow: '', lockout: '' },
-  cycle: { shallow: '', lockout: '' },
-  timer: { shallow: '', lockout: '' },
-};
-
-const START_HINT: Record<CoachProfile['kind'], string> = {
-  pushup: 'Mets-toi en position, bras tendus',
-  pullup: 'Suspends-toi, bras tendus',
+const START: Record<RepProfile['move'], string> = {
+  push: 'Mets-toi en position, bras tendus',
   dip: 'En appui, bras tendus',
+  pull: 'Suspends-toi, bras tendus',
   squat: 'Debout, jambes tendues',
+  hinge: 'Mets-toi en position, dos droit',
+  other: 'Mets-toi en position',
+};
+const SHALLOW: Record<RepProfile['move'], string> = {
+  push: 'Descends plus bas',
+  dip: 'Descends plus bas',
+  pull: 'Monte plus haut',
+  squat: 'Plus bas !',
+  hinge: 'Descends plus bas',
+  other: 'Va plus loin dans le mouvement',
+};
+const LOCKOUT: Record<RepProfile['move'], string> = {
+  push: 'Tends bien les bras',
+  dip: 'Tends bien les bras',
+  pull: 'Redescends bras tendus',
+  squat: 'Remonte complètement',
+  hinge: 'Redresse-toi complètement',
+  other: 'Reviens bien au départ',
+};
+const HOLD_START: Record<HoldProfile['pose'], string> = {
   plank: 'Mets-toi en planche',
   wallsit: 'Dos au mur, descends',
-  cycle: 'Mets-toi en position',
-  timer: 'Mets-toi en position',
+  flat: 'Allonge-toi et prends la position',
+  hang: 'Suspends-toi',
+  still: 'Prends la position',
 };
 
-const spokenTime = (seconds: number): string => {
+const startText = (profile: CoachProfile): string =>
+  profile.kind === 'reps' ? START[profile.move] : profile.kind === 'hold' ? HOLD_START[profile.pose] : 'Mets-toi en position';
+const visibleText = (zone: Zone): string => (zone === 'upper' ? 'Haut du corps visible' : 'Corps visible');
+
+/** 90 → "1 minute 30", 45 → "45 secondes" */
+export function spokenTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
   const text = minutes > 0 ? `${minutes} minute${minutes > 1 ? 's' : ''}` : '';
-  return rest === 0 ? text : `${text}${text ? ' ' : ''}${rest}${text ? '' : ' secondes'}`;
-};
+  if (rest === 0) return text || '0 seconde';
+  return text ? `${text} ${rest}` : `${rest} seconde${rest > 1 ? 's' : ''}`;
+}
+
+export const spokenResult = (value: number, timed: boolean): string =>
+  timed ? spokenTime(value) : `${value} répétition${value > 1 ? 's' : ''}`;
 
 /* ---------- A whole set ---------- */
 
@@ -402,7 +91,7 @@ export interface CoachView {
   tone: 'info' | 'ok' | 'warn';
   /** Hold: the clock is running */
   running: boolean;
-  /** 0 = start position, 1 = full depth. null when it means nothing */
+  /** 0 = start position, 1 = full movement. null when it means nothing */
   depth: number | null;
   side: 1 | 2;
   /** Seconds before the set saves itself */
@@ -413,63 +102,117 @@ export interface CoachOptions {
   /** Reps or seconds, per side. null = as many as possible */
   goal: number | null;
   autoValidate: boolean;
+  /** Asks for a little less amplitude: phone badly placed, or difficult exercise */
+  soft?: boolean;
+  /** Guided workout: a hold ends with its goal instead of lasting as long as possible */
+  stopAtGoal?: boolean;
 }
 
 const COUNTDOWN_MS = 3000;
+/** Still this long before the countdown starts */
+const STEADY_MS = 500;
+/** Nobody waits longer than this for a better picture or for a perfectly still body */
+const PATIENCE_MS = 5000;
+const ABSENT_MS = 1500;
+/** Still, standing up or gone: the set is over */
 const IDLE_MS = 4000;
-/** A shorter movement than this does not restart the idle time */
+/** Without a goal people rest between their last reps */
+const IDLE_MAX_TEST_MS = 7000;
+/** Nothing changes for that long at the bottom: no longer a pause, the person sat or lay down */
+const SETTLED_MS = 4000;
+/** Stretches have long pauses */
+const IDLE_SLOW_MS = 10_000;
+/** An advice waits this long: the same rep may still be completed in another measure */
+const SECOND_THOUGHT_MS = 500;
 const IDLE_GRACE_MS = 350;
-const CLOSING_MS = 3000;
+/** After the goal: time to start one more rep */
+const GOAL_IDLE_MS = 1800;
+const MIN_REP_MS = 350;
 const CUE_SHOWN_MS = 1800;
 const CUE_REPEAT_MS = 6000;
-const HOLD_START_MS = 1000;
-const HOLD_RESUME_MS = 400;
-/** A hold keeps running through a blink of the detection, never longer */
-const HOLD_GRACE_MS = 250;
+const SWITCH_SIDES_MS = 3000;
+/** Amplitude asked for in the tolerant mode */
+const SOFT_REACH = 0.85;
+/** Meters the shoulders have to travel when the body itself is lifted: bending an arm is not a push-up */
+const MIN_TRAVEL = 0.05;
+
+/** What is left of the detector's noise once smoothed. Distances in depth are partly guessed. */
+const jitterOf = (metric: Metric): number => {
+  if (metric === 'gap' || metric === 'stance' || metric === 'tuck' || metric === 'ahead') return 0.014;
+  return IN_DEGREES.has(metric) ? 2.5 : 0.006;
+};
+
+interface Track {
+  signal: RepProfile['signals'][number];
+  /** both, or one side */
+  limb: 'both' | Side;
+  counter: SwingCounter;
+}
 
 export class CoachSession {
   readonly view: CoachView = {
     stage: 'framing', count: 0, countdown: 0, message: '', tone: 'info', running: false, depth: null, side: 1, closing: null,
   };
   autoValidate: boolean;
-  /** Smoothed landmarks, to draw them. null when nobody is visible */
-  picture: PosePoint[] | null = null;
+  soft: boolean;
 
-  private readonly smoother = new Smoother();
-  private counter!: RepCounter;
-  private cycles!: { mean: CycleCounter; L: CycleCounter; R: CycleCounter };
-  private credited = 0;
-  /** Angle of the working joint while in the start position */
-  private startAngle = NaN;
+  private readonly follower = new PoseFollower();
+  private visible = false;
+  private tracks: Track[] = [];
+  /** Last accepted rep of each group of limbs */
+  private accepted = new Map<string, number>();
+  private halves = 0;
+  private doubt: { text: string; since: number } | null = null;
+  private gaps: number[] = [];
+  private lastRep = -Infinity;
+  private travel = { min: 0, max: 0 };
+  private startHeight = NaN;
+
   private events: CoachEvent[] = [];
   private sides = [0, 0];
   private cue: { text: string; until: number } | null = null;
   private spokenCues = new Map<string, number>();
   private pendingCue: { text: string; since: number } | null = null;
+
   private now = 0;
   private previous = 0;
-  private readySince: number | null = null;
-  private notReadySince: number | null = null;
+  private notBefore = 0;
+  private seenSince: number | null = null;
+  private steadySince: number | null = null;
+  private partialSince: number | null = null;
+  private lastSeen = 0;
   private countdownFrom = 0;
+  private announced = false;
+
   private idleSince: number | null = null;
   private restingAt = 0;
-  /** Last rep, or last moment away from the start position */
+  private still = false;
   private lastActiveAt = 0;
   private goalReached = false;
-  private announcedReady = false;
+  private finished = false;
+
   private validSince: number | null = null;
   private invalidSince: number | null = null;
-  private finished = false;
-  private speed = 1;
-  private lastPoints: { x: number; y: number }[] | null = null;
   private heldBefore = 0;
+  private heldAt: { body: number; hips: number } | null = null;
+  /** The position is not recognized but the person is clearly holding something */
+  private trusted = false;
+
+  private speed = 1;
+  private slow = new Map<number, { x: number; y: number }>();
 
   constructor(private readonly profile: CoachProfile, private readonly options: CoachOptions) {
     this.autoValidate = options.autoValidate;
-    this.resetCounters();
+    this.soft = options.soft ?? false;
+    this.resetTracks();
   }
 
-  private get hold(): boolean {
+  /** Smoothed landmarks, to draw them. null when nobody is visible */
+  get picture(): PosePoint[] | null {
+    return this.visible ? this.follower.picture : null;
+  }
+
+  private get timed(): boolean {
     return isHold(this.profile);
   }
 
@@ -511,31 +254,35 @@ export class CoachSession {
     this.events.push({ type: 'say', text, urgent });
   }
 
-  /**
-   * Straight as measured on this person, from this angle: the start position tells it. Never stricter
-   * than the exercise asks, never so low that half a rep would do.
-   */
-  private straightLimit(low: number, high: number): number {
-    return Math.max(low + 35, Math.min(high, Number.isNaN(this.startAngle) ? high - 5 : this.startAngle - 7));
+  private show(message: string, tone: CoachView['tone']): void {
+    this.view.message = message;
+    this.view.tone = tone;
   }
 
-  private resetCounters(): void {
+  private resetTracks(): void {
     const { profile } = this;
-    this.counter = 'low' in profile ? new RepCounter(profile.low, this.straightLimit(profile.low, profile.high), profile.minGapMs) : new RepCounter(0, 0);
-    const swing = MIN_SWING[profile.kind === 'cycle' ? profile.joint : 'hip'];
-    this.cycles = { mean: new CycleCounter(swing), L: new CycleCounter(swing), R: new CycleCounter(swing) };
-    this.credited = 0;
+    this.accepted.clear();
+    this.halves = 0;
+    if (profile.kind !== 'reps') return;
+    // Lifting the body has one direction; a weight or a limb may also start from the other end
+    const flips = !['push', 'dip', 'pull', 'squat'].includes(profile.move) || !profile.signals.some(({ of }) => of === 'body' || of === 'hips');
+    const limbs = profile.limbs === 'both' ? (['both'] as const) : SIDES;
+    this.tracks = profile.signals.flatMap((signal) =>
+      limbs.map((limb) => ({ signal, limb, counter: new SwingCounter(signal.by, jitterOf(signal.of), flips) }))
+    );
   }
 
   private begin(): void {
     this.view.stage = 'active';
+    this.view.running = false;
     this.idleSince = null;
     this.lastActiveAt = this.now;
     this.validSince = null;
     this.invalidSince = null;
     this.heldBefore = this.amount;
-    this.resetCounters();
-    if (!this.hold) {
+    this.startHeight = NaN;
+    for (const { counter } of this.tracks) counter.start();
+    if (this.profile.kind !== 'hold') {
       this.events.push({ type: 'go' });
       this.say('C’est parti !', true);
     }
@@ -546,93 +293,102 @@ export class CoachSession {
     if (this.finished) return [];
     this.previous = this.now === 0 ? now : this.now;
     this.now = now;
-    const frame = raw && raw.world.length >= 29 && raw.image.length >= 29 ? this.smoother.next(raw, now) : null;
-    const m = frame ? measure(frame) : null;
-    this.picture = frame?.image ?? null;
-    const problem = frame ? framingProblem(frame, this.profile) : 'Place-toi devant la caméra';
+    const usable = raw !== null && raw.world.length >= 29 && raw.image.length >= 29;
+    const m = usable ? this.follower.next(raw, now) : null;
+    this.visible = m !== null;
+    if (m) this.lastSeen = now;
     this.followSpeed(m);
 
-    if (this.view.stage === 'active') this.active(m, problem);
-    else this.prepare(m, problem);
+    if (this.view.stage === 'active') this.active(m);
+    else this.prepare(m);
 
     this.view.count = Math.floor(this.amount);
     if (this.cue && now >= this.cue.until) this.cue = null;
     return this.flush();
   }
 
-  private show(message: string, tone: CoachView['tone']): void {
-    this.view.message = message;
-    this.view.tone = tone;
-  }
-
-  /** Speed of the part of the body that moves most, in meters per second */
+  /** Speed of the visible part that moves most, in meters per second. A slow average cancels the jitter. */
   private followSpeed(m: Measures | null): void {
     const dt = (this.now - this.previous) / 1000;
-    if (!m) {
-      this.lastPoints = null;
+    if (!m || dt <= 0) {
+      if (!m) this.slow.clear();
       return;
     }
-    if (!this.lastPoints || dt <= 0) {
-      this.lastPoints ??= m.points;
-      return;
-    }
-    // Speed of a slow average: detection jitter cancels out, real movement does not
-    const last = this.lastPoints;
     const weight = 1 - Math.exp(-dt / 0.3);
-    const next = last.map((p, i) => ({ x: p.x + (m.points[i].x - p.x) * weight, y: p.y + (m.points[i].y - p.y) * weight }));
-    const moved = Math.max(...next.map((p, i) => Math.hypot(p.x - last[i].x, p.y - last[i].y)));
-    this.speed += (moved / dt - this.speed) * weight;
-    this.lastPoints = next;
+    let fastest = 0;
+    for (const [i, p] of m.points) {
+      const old = this.slow.get(i);
+      if (!old) {
+        this.slow.set(i, p);
+        continue;
+      }
+      const next = { x: old.x + (p.x - old.x) * weight, y: old.y + (p.y - old.y) * weight };
+      fastest = Math.max(fastest, Math.hypot(next.x - old.x, next.y - old.y) / dt);
+      this.slow.set(i, next);
+    }
+    for (const i of this.slow.keys()) if (!m.points.has(i)) this.slow.delete(i);
+    this.speed += (fastest - this.speed) * weight;
   }
 
   /* ---------- Before the set ---------- */
 
-  private prepare(m: Measures | null, problem: string | null): void {
-    const { view, now } = this;
+  private prepare(m: Measures | null): void {
+    const { view, now, profile } = this;
     view.depth = null;
-    const ready =
-      m !== null &&
-      problem === null &&
-      // Somebody who starts a little early must not see the countdown start over
-      (this.hold || (view.stage === 'countdown' ? inMovement(m, this.profile) : inStartPosition(m, this.profile)));
+    this.calibrate(m);
 
-    if (ready) {
-      if (m && view.stage === 'framing' && 'low' in this.profile) {
-        const angle = workingAngle(m, this.profile);
-        this.startAngle = this.readySince === null ? angle : this.startAngle + (angle - this.startAngle) * 0.15;
-      }
-      this.readySince ??= now;
-      this.notReadySince = null;
-    } else {
-      this.notReadySince ??= now;
-      if (view.stage === 'framing' || now - this.notReadySince > 700) {
-        this.readySince = null;
+    const problem = m ? framingProblem(this.follower.picture!, profile) : 'Place-toi devant la caméra';
+    if (problem === null) this.partialSince = null;
+    else if (m) this.partialSince ??= now;
+    // Good enough after a while: what is visible may well be what counts
+    const settled = m !== null && (problem === null || now - (this.partialSince ?? now) > PATIENCE_MS);
+
+    if (view.stage === 'countdown') {
+      if (now - this.lastSeen > ABSENT_MS) {
         view.stage = 'framing';
-      }
-    }
-
-    if (problem === null && !this.announcedReady) {
-      this.announcedReady = true;
-      this.say(this.hold ? `Corps visible. ${START_HINT[this.profile.kind]}.` : 'Corps visible.');
-    }
-
-    if (this.readySince === null) {
-      if (problem) this.show(problem, 'info');
-      else this.show(START_HINT[this.profile.kind], 'ok');
-      return;
-    }
-    if (view.stage === 'framing') {
-      this.show('Corps visible ✓ — Prêt !', 'ok');
-      if (now - this.readySince < 600) return;
-      if (this.hold) {
-        this.begin();
+        this.seenSince = this.steadySince = null;
+      } else {
+        this.count();
         return;
       }
+    }
+
+    if (!settled) {
+      this.seenSince = this.steadySince = null;
+      this.show(problem ?? startText(profile), 'info');
+      return;
+    }
+    if (!this.announced) {
+      this.announced = true;
+      const text = visibleText(profile.zone);
+      this.say(profile.kind === 'hold' ? `${text}. ${startText(profile)}.` : `${text}.`);
+    }
+    this.show(`${visibleText(profile.zone)} ✓ — Prêt !`, 'ok');
+    if (now < this.notBefore) {
+      this.show('Change de côté', 'ok');
+      return;
+    }
+    if (profile.kind === 'hold') {
+      this.begin();
+      return;
+    }
+    this.seenSince ??= now;
+    if (this.speed < 0.25) this.steadySince ??= now;
+    else this.steadySince = null;
+    if (this.steadySince !== null && now - this.steadySince >= STEADY_MS) {
       view.stage = 'countdown';
       view.countdown = 4;
       this.countdownFrom = now;
+      this.count();
+    } else if (now - this.seenSince > PATIENCE_MS) {
+      // Already moving: no point in counting down
+      this.begin();
     }
-    const left = Math.ceil((COUNTDOWN_MS - (now - this.countdownFrom)) / 1000);
+  }
+
+  private count(): void {
+    const { view } = this;
+    const left = Math.ceil((COUNTDOWN_MS - (this.now - this.countdownFrom)) / 1000);
     if (left <= 0) {
       this.begin();
       return;
@@ -642,18 +398,28 @@ export class CoachSession {
       this.events.push({ type: 'tick' });
       this.say(String(left), true);
     }
-    this.show('Corps visible ✓ — Prêt !', 'ok');
+    this.show(`${visibleText(this.profile.zone)} ✓ — Prêt !`, 'ok');
+  }
+
+  private calibrate(m: Measures | null): void {
+    if (!m) return;
+    for (const { signal, limb, counter } of this.tracks) counter.calibrate(m.of[signal.of][limb], this.now);
   }
 
   /* ---------- During the set ---------- */
 
-  private active(m: Measures | null, problem: string | null): void {
-    const resting = this.hold ? this.countHold(m, problem) : this.countReps(m, problem);
+  private active(m: Measures | null): void {
+    const { profile } = this;
+    if (Number.isNaN(this.startHeight) && m) {
+      this.startHeight = m.of.body.both;
+      this.travel = { min: this.startHeight, max: this.startHeight };
+    }
+    const resting = profile.kind === 'reps' ? this.countReps(m, profile) : this.countTime(m, profile);
     if (this.view.stage !== 'active') return;
 
     if (this.cue) this.show(this.cue.text, 'warn');
-    else if (problem) this.show(problem, 'info');
-    else if (this.hold && !this.view.running) this.show(this.amount > 0 ? 'Chrono en pause' : START_HINT[this.profile.kind], 'info');
+    else if (!m) this.show('Place-toi devant la caméra', 'info');
+    else if (this.timed && !this.view.running) this.show(this.amount > 0 ? 'Chrono en pause' : startText(profile), 'info');
     else if (this.goalReached) this.show('Objectif atteint !', 'ok');
     else this.show('', 'ok');
 
@@ -676,9 +442,9 @@ export class CoachSession {
     this.say(text);
   }
 
-  private addRep(amount = 1): void {
+  private addRep(): void {
     const { goal } = this.options;
-    this.amount = this.amount + amount;
+    this.amount = this.amount + 1;
     const count = this.amount;
     this.lastActiveAt = this.now;
     this.idleSince = null;
@@ -691,87 +457,170 @@ export class CoachSession {
     else this.say(String(count), true);
   }
 
-  /** Returns true when the person has stopped */
-  private countReps(m: Measures | null, problem: string | null): boolean {
-    const { profile, now } = this;
-    const still = this.speed < (this.idleSince === null ? 0.14 : 0.22);
-    if (!m) return true;
-
-    if (profile.kind === 'cycle') {
-      // A joint that is not visible is guessed: better to wait
-      if (problem) return still;
-      const { angle, seen } = m;
-      const { mean, L, R } = this.cycles;
-      mean.next(average(m, profile.joint), now);
-      for (const side of SIDES) if (seen[profile.joint][side] > 0.5) this.cycles[side].next(angle[profile.joint][side], now);
-      const working = profile.side === 'mean' ? mean : L.work >= R.work ? L : R;
-      const done = profile.side === 'alternate' ? L.reps + R.reps : working.reps;
-      // A count by the wrong side before the right one is known is not added twice
-      if (done > this.credited) {
-        this.addRep(done - this.credited);
-        this.credited = done;
-      }
-      if (working.moving) this.lastActiveAt = now;
-      return still && !working.moving;
-    }
-    if (!('low' in profile)) return still;
-
-    const angle = workingAngle(m, profile);
-    const { low, high } = this.counter;
-    this.view.depth = Math.max(0, Math.min(1, (high - angle) / (high - low)));
-
-    const posture = inMovement(m, profile);
-    if (posture && this.view.depth > 0.25) this.lastActiveAt = now;
-    if (!posture || problem) {
-      this.pendingCue = null;
-      if (profile.kind === 'pullup' || profile.kind === 'pushup') return !posture || still;
-      return still;
-    }
-
-    const bent = angle < low || (profile.kind === 'pullup' && m.chinOverHands);
-    const at = profile.kind === 'squat' ? m.at.hip : m.at.shoulder;
-    const news = this.counter.next(angle, bent, at, now);
-    if (news === 'rep') this.addRep();
-    else if (news) this.advise(CUES[profile.kind][news], 0);
-
-    if (profile.line && !news) {
-      const { angle: straightness, sag } = m.line[profile.line];
-      // Knee push-ups: thighs and trunk are measured on a shorter line, so they look more bent
-      const limit = profile.line === 'knee' ? 148 : 155;
-      this.advise(straightness < limit ? (sag > 0 ? 'Gaine le bassin' : 'Baisse le bassin') : null, 500);
-    }
-
-    if (profile.kind === 'squat') return still && angle > high - 20;
-    return still && profile.kind !== 'pushup' && profile.kind !== 'pullup';
+  /**
+   * The same rep is read in several measures. The first one to see it complete counts it; the others are
+   * ignored when their own descent started before that.
+   */
+  private accept(group: string, since: number, minGap: number): boolean {
+    const last = this.accepted.get(group) ?? -Infinity;
+    if (since <= last || this.now - last < minGap) return false;
+    this.accepted.set(group, this.now);
+    return true;
   }
 
-  private countHold(m: Measures | null, problem: string | null): boolean {
-    const { view, now } = this;
-    const fault = m && !problem ? holdFault(m, this.profile, view.running) : 'absent';
-    const valid = fault === null;
+  /** Returns true when the person has stopped */
+  private countReps(m: Measures | null, profile: RepProfile): boolean {
+    const { now } = this;
+    if (!m) {
+      for (const { signal, counter } of this.tracks) if (signal.of === 'body' || signal.of === 'hips') counter.lost(now);
+      return now - this.lastSeen > IDLE_GRACE_MS;
+    }
 
-    if (valid) {
+    const height = m.of.body.both;
+    const rise = height - this.startHeight;
+    // Stood up after a floor exercise, or let go of the bar
+    const away = (profile.move === 'push' && rise > 0.55) || (profile.move === 'pull' && profile.signals.some(({ of }) => of === 'body') && rise < -0.22);
+    if (away) {
+      this.view.depth = 0;
+      return true;
+    }
+    this.travel = { min: Math.min(this.travel.min, height), max: Math.max(this.travel.max, height) };
+
+    const reach = this.soft ? SOFT_REACH : 1;
+    const need = this.soft ? 0.35 : VISIBLE;
+    const liftsBody = ['push', 'dip', 'pull'].includes(profile.move) && profile.signals.some(({ of }) => of === 'body');
+    // Two reps are never closer than that, and less than half the usual time between them is one rep seen twice
+    const typical = this.gaps.length >= 3 ? [...this.gaps].sort((a, b) => a - b)[Math.floor(this.gaps.length / 2)] : 0;
+    const minGap = Math.max(profile.minGapMs ?? MIN_REP_MS, Math.min(1200, typical * 0.4));
+
+    let depth = 0;
+    let quiet = Infinity;
+    let moving = false;
+    let counted = false;
+    for (const track of this.tracks) {
+      const { signal, limb, counter } = track;
+      const { seen } = m.of[signal.of];
+      const sight = limb === 'both' ? Math.max(seen.L, seen.R) : seen[limb];
+      // Heights of the shoulders and head are always worth reading
+      if (sight < (signal.of === 'body' || signal.of === 'head' ? 0.2 : need)) continue;
+      const before = counter.reps;
+      const heard = counter.next(m.of[signal.of][limb], now, reach);
+      depth = Math.max(depth, counter.progress);
+      quiet = Math.min(quiet, counter.quietFor(now));
+      moving ||= counter.deep || counter.progress > 0.35;
+      if ((heard === 'shallow' || heard === 'lockout') && signal === profile.signals[0]) {
+        this.doubt ??= { text: (heard === 'shallow' ? SHALLOW : LOCKOUT)[profile.move], since: now };
+      }
+      if (heard !== 'rep') continue;
+      if (liftsBody && signal.of !== 'body' && signal.of !== 'head' && this.travel.max - this.travel.min < MIN_TRAVEL) continue;
+      // Only the side that works counts, and it is the one that has done the most
+      if (profile.limbs === 'one') {
+        const other = this.tracks.find((t) => t.signal === signal && t.limb !== limb);
+        if (other && other.counter.reps > before) continue;
+      }
+      counted = this.accept(profile.limbs === 'turns' ? limb : 'all', counter.since, minGap) || counted;
+    }
+    if (counted) {
+      this.doubt = null;
+      this.startHeight = height;
+      this.travel = { min: height, max: height };
+      this.halves++;
+      if (this.halves % profile.cycles === 0) {
+        if (this.lastRep > 0) this.gaps = [...this.gaps.slice(-6), now - this.lastRep];
+        this.lastRep = now;
+        this.addRep();
+      }
+    } else if (this.doubt && now - this.doubt.since > SECOND_THOUGHT_MS) {
+      this.advise(this.doubt.text, 0);
+      this.doubt = null;
+    }
+
+    this.view.depth = Math.min(1, depth);
+    const still = (this.still = this.speed < (this.still ? 0.22 : 0.14));
+    const settled = still && quiet > (profile.slow ? IDLE_SLOW_MS : SETTLED_MS);
+    if ((moving && !settled) || (depth > 0.2 && !still)) this.lastActiveAt = now;
+
+    if (profile.straight && !this.doubt) {
+      // Information only: it never keeps a rep from counting
+      const line = profile.straight === 'knee' ? m.kneeLine : m.line;
+      this.advise(line && line.angle > 100 && line.angle < 152 ? (line.sag > 0 ? 'Gaine le bassin' : 'Baisse le bassin') : null, 700);
+    }
+
+    return still && (!moving || settled);
+  }
+
+  private countTime(m: Measures | null, profile: Exclude<CoachProfile, RepProfile>): boolean {
+    const { view, now } = this;
+    view.depth = null;
+    const absent = now - this.lastSeen;
+
+    if (profile.kind === 'clock') {
+      const runs = profile.walks || absent < ABSENT_MS;
+      if (runs) this.addTime(Math.min(400, now - this.previous) / 1000);
+      if (runs !== view.running) {
+        view.running = runs;
+        if (!runs) this.say('Chrono en pause');
+      }
+      return !runs;
+    }
+
+    const fault = m ? this.holdFault(m, profile) : absent < ABSENT_MS && view.running ? null : 'absent';
+    if (fault === null) {
       this.invalidSince = null;
       this.validSince ??= now;
-      const wait = this.amount > this.heldBefore ? HOLD_RESUME_MS : HOLD_START_MS;
+      const first = this.amount === this.heldBefore;
+      const wait = !first ? 400 : profile.pose === 'still' ? 2000 : 1000;
       if (!view.running && now - this.validSince >= wait) {
         view.running = true;
+        if (m) this.heldAt = { body: m.of.body.both, hips: m.of.hips.both };
         this.events.push({ type: 'go' });
         if (this.amount === 0) this.say('Chrono lancé, tiens bon !', true);
-      } else if (view.running) this.addTime(Math.min(200, now - this.previous) / 1000);
-    } else {
-      this.validSince = null;
-      this.invalidSince ??= now;
-      if (view.running && now - this.invalidSince >= HOLD_GRACE_MS) {
-        view.running = false;
-        this.events.push({ type: 'warn' });
-        if (!fault || fault === 'absent' || fault === 'posture') this.say('Chrono en pause');
-      }
-      if (fault && fault !== 'absent' && fault !== 'posture') this.advise(fault, HOLD_GRACE_MS);
+      } else if (view.running) this.addTime(Math.min(400, now - this.previous) / 1000);
+      return !view.running;
     }
-    if (valid) this.pendingCue = null;
-    view.depth = null;
+
+    this.validSince = null;
+    this.invalidSince ??= now;
+    const away = fault === 'absent' || fault === 'posture';
+    if (view.running && now - this.invalidSince >= (away ? 350 : 500)) {
+      view.running = false;
+      this.events.push({ type: 'warn' });
+      if (away) this.say('Chrono en pause');
+    }
+    if (!away) this.advise(fault, 400);
     return !view.running;
+  }
+
+  /** null = correct. 'posture' = not in the exercise. Otherwise the advice that explains why the clock stopped */
+  private holdFault(m: Measures, profile: HoldProfile): string | null {
+    const { view } = this;
+    // Left the position: much higher or lower than when the clock started. A false start does not count.
+    if (!view.running && (this.amount - this.heldBefore < 2 || (profile.pose !== 'still' && !this.trusted))) this.heldAt = null;
+    if (this.heldAt) {
+      const moved = Math.max(Math.abs(m.of.body.both - this.heldAt.body), m.facing < 0.75 ? Math.abs(m.of.hips.both - this.heldAt.hips) : 0);
+      if (moved > 0.3) return 'posture';
+      if (view.running) {
+        const weight = Math.min(1, (this.now - this.previous) / 4000);
+        this.heldAt = {
+          body: this.heldAt.body + (m.of.body.both - this.heldAt.body) * weight,
+          hips: this.heldAt.hips + (m.of.hips.both - this.heldAt.hips) * weight,
+        };
+      }
+    }
+    // Still getting in place
+    if (!view.running && this.speed > 0.4) return 'posture';
+    const standing = isStanding(m);
+    const recognized = poseFault(m, profile.pose, standing, view.running, (text) => this.advise(text, 700));
+    if (recognized !== 'posture') {
+      this.partialSince = null;
+      return recognized;
+    }
+    if (this.trusted) return null;
+    // Not recognized, but still and not simply standing there: the person is holding it, the camera sees it badly
+    if (standing || this.speed > 0.25) this.partialSince = null;
+    else this.partialSince ??= this.now;
+    if (this.partialSince !== null && this.now - this.partialSince > PATIENCE_MS) this.trusted = true;
+    return this.trusted ? null : 'posture';
   }
 
   private addTime(seconds: number): void {
@@ -794,135 +643,124 @@ export class CoachSession {
   /* ---------- End of the set ---------- */
 
   private closeWhenDone(resting: boolean): void {
-    const { view, now } = this;
+    const { view, now, options } = this;
     if (this.amount < 1) {
       this.idleSince = null;
       view.closing = null;
       return;
     }
-    if (resting && !this.counter.moving) {
+    if (resting) {
       this.idleSince ??= now;
       this.restingAt = now;
     } else if (now - this.restingAt > IDLE_GRACE_MS) this.idleSince = null;
 
-    const firstOfTwo = Boolean(this.profile.eachSide) && view.side === 1;
     const idle = this.idleSince === null ? 0 : now - this.idleSince;
-    if (firstOfTwo) {
-      // The goal per side is known, or the person has stopped
-      const reached = this.goalReached && (this.hold || now - this.lastActiveAt > 1200);
-      if (reached || idle > IDLE_MS) this.switchSides();
+    const slow = this.profile.kind === 'reps' && this.profile.slow;
+    const patience = slow ? IDLE_SLOW_MS : options.goal === null ? IDLE_MAX_TEST_MS : IDLE_MS;
+    const endsAtGoal = this.timed && (options.stopAtGoal || this.profile.kind === 'clock');
+
+    if (this.profile.eachSide && view.side === 1) {
+      const reached = this.goalReached && (this.timed || now - this.lastActiveAt > GOAL_IDLE_MS);
+      if (reached || idle > patience) this.switchSides();
       return;
     }
 
-    // Goal reached: a few seconds to add more reps, or as long as the hold lasts
     let left: number | null = null;
-    if (this.goalReached) left = this.hold ? (view.running ? null : 1500 - idle) : IDLE_MS - (now - this.lastActiveAt);
-    else if (idle > IDLE_MS) left = IDLE_MS + CLOSING_MS - idle;
+    if (this.goalReached) {
+      if (endsAtGoal) left = 0;
+      else if (this.timed) left = view.running ? null : GOAL_IDLE_MS - idle;
+      else left = GOAL_IDLE_MS - (now - this.lastActiveAt);
+    } else if (idle > 1000) left = patience - idle;
 
     if (left === null || !this.autoValidate) {
       view.closing = null;
-      if (left !== null) this.show(this.goalReached ? 'Objectif atteint !' : 'Série finie ? Touche « Valider »', 'ok');
+      if (left !== null && left <= 0) this.show(this.goalReached ? 'Objectif atteint !' : 'Série finie ? Touche « Valider »', 'ok');
       return;
     }
     if (left <= 0) {
       this.finished = true;
-      this.say(this.hold ? `Série validée : ${spokenTime(this.value())}` : `Série validée : ${this.value()}`, true);
       this.events.push({ type: 'finish' });
       return;
     }
-    const seconds = Math.ceil(left / 1000);
-    if (view.closing === null && !this.goalReached) this.say('Validation dans 3 secondes');
-    view.closing = seconds;
+    view.closing = left <= 3000 && !this.goalReached ? Math.ceil(left / 1000) : null;
   }
 
   private switchSides(): void {
-    const { view } = this;
-    Object.assign(view, { side: 2, stage: 'framing', running: false, closing: null, count: 0 });
-    Object.assign(this, { goalReached: false, idleSince: null, readySince: null, notReadySince: null, cue: null });
+    Object.assign(this.view, { side: 2, stage: 'framing', running: false, closing: null, count: 0 });
+    Object.assign(this, {
+      goalReached: false, idleSince: null, seenSince: null, steadySince: null, partialSince: null, cue: null, heldAt: null, trusted: false,
+      // Leaves time to turn around
+      notBefore: this.now + SWITCH_SIDES_MS,
+      announced: true,
+    });
+    this.resetTracks();
     this.say('Change de côté', true);
     this.show('Change de côté', 'ok');
-    // Leaves time to turn around
-    this.readySince = null;
-    this.announcedReady = true;
   }
 }
 
-/* ---------- Is the person well placed? ---------- */
+/* ---------- Is the person in the picture? ---------- */
 
-const NEEDED: Record<CoachProfile['kind'], readonly Part[]> = {
-  pushup: ['shoulder', 'elbow', 'wrist', 'hip'],
-  pullup: ['shoulder', 'elbow', 'wrist', 'hip'],
-  dip: ['shoulder', 'elbow', 'wrist', 'hip'],
-  squat: ['shoulder', 'hip', 'knee', 'ankle'],
-  plank: ['shoulder', 'elbow', 'hip', 'ankle'],
-  wallsit: ['shoulder', 'hip', 'knee', 'ankle'],
-  cycle: ['shoulder', 'hip'],
-  timer: ['shoulder', 'hip'],
+const NEEDED: Record<Zone, readonly Part[]> = {
+  upper: ['shoulder'],
+  legs: ['shoulder', 'hip', 'knee'],
+  floor: ['shoulder', 'hip'],
 };
 
-function framingProblem({ image, aspect }: PoseFrame, profile: CoachProfile): string | null {
-  const parts = new Set(NEEDED[profile.kind]);
-  if ('line' in profile && profile.line) parts.add(profile.line);
-  if (profile.kind === 'cycle') ANGLES[profile.joint].forEach((part) => parts.add(part));
-
-  // One complete side is enough: the other one is hidden when seen from the side
+/** Only asks for what the exercise is read in. A little outside the picture is still usable. */
+function framingProblem(image: PosePoint[], { zone }: CoachProfile): string | null {
+  const inside = (p: PosePoint) => p.x > -0.03 && p.x < 1.03 && p.y > -0.03 && p.y < 1.03;
+  const clear = (p: PosePoint) => (p.visibility ?? 0) > VISIBLE && inside(p);
+  const face = image.slice(0, 11).some(clear);
+  const parts = NEEDED[zone];
   let outside = false;
   for (const side of SIDES) {
-    const points = [...parts].map((part) => image[LANDMARK[part][side]]);
-    const inside = points.every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
-    if (inside && points.every((p) => (p.visibility ?? 0) > 0.5)) {
-      const xs = points.map((p) => p.x * aspect);
-      const ys = points.map((p) => p.y);
-      const size = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-      return size < 0.11 * Math.min(1, aspect) ? 'Approche-toi un peu' : null;
-    }
-    if (!inside) outside = true;
+    const points = parts.map((part) => image[LANDMARK[part][side]]);
+    if (points.every(clear)) return null;
+    outside ||= points.some((p) => !inside(p));
   }
-  return outside ? 'Recule un peu' : 'Montre ton corps en entier';
+  if (zone === 'upper') return face ? 'Montre tes épaules' : 'Montre ton visage et tes épaules';
+  return outside ? 'Recule un peu' : 'Montre tes hanches et tes genoux';
 }
 
-/** Ready to do the first rep */
-function inStartPosition(m: Measures, profile: CoachProfile): boolean {
-  if (!('low' in profile)) return true;
-  if (!inMovement(m, profile)) return false;
-  return workingAngle(m, profile) > profile.high - 15;
+/** Upright on straight legs, which no floor exercise looks like */
+function isStanding(m: Measures): boolean {
+  const legs = Math.max(m.of.thigh.seen.L, m.of.thigh.seen.R) > 0.65;
+  return legs && m.upright > 0.36 && m.of.thigh.both < 32 && m.of.knees.both < -0.25;
 }
 
-/** Broad position in which reps are counted: nothing counts while walking to the phone */
-function inMovement(m: Measures, profile: CoachProfile): boolean {
-  switch (profile.kind) {
-    case 'pushup': {
-      const armsForward = Math.max(m.angle.shoulder.L, m.angle.shoulder.R) > 25 || m.shouldersAboveElbow < 0.1;
-      return 'upright' in profile && profile.upright ? armsForward && m.lean < 60 : m.lean > 35;
-    }
-    case 'pullup':
-      return m.wristsAboveShoulders > 0;
-    case 'dip':
-      return m.lean < 55 && m.wristsAboveShoulders < 0.05;
-    case 'squat':
-      return m.lean < 75;
-    default:
-      return true;
-  }
-}
-
-/** null = correct position. 'posture' = not in the exercise at all. Otherwise the advice to give */
-function holdFault(m: Measures, profile: CoachProfile, running: boolean): string | null {
+function poseFault(m: Measures, pose: HoldProfile['pose'], standing: boolean, running: boolean, hint: (text: string | null) => void): string | null {
   // Slightly wider limits once it runs, so it does not flicker at the edge
   const slack = running ? 4 : 0;
-  if (profile.kind === 'plank') {
-    const { angle, sag } = m.line.ankle;
-    // Lying flat is also straight and horizontal: the shoulders must be held up by an arm
-    if (m.lean < 50 || m.lean > 130 || angle < 110 || m.shouldersAboveElbow < 0.12) return 'posture';
-    if (angle >= 160 - slack) return null;
-    return sag > 0 ? 'Relève le bassin' : 'Baisse le bassin';
+  switch (pose) {
+    case 'plank': {
+      if (standing) return 'posture';
+      // Lying flat is also straight and horizontal: an arm must hold the shoulders up. Arms pointing at the
+      // phone cannot be measured, so nothing is asked from somebody facing it.
+      if (m.facing < 0.75 && m.propped < 0.1 - slack / 100) return 'posture';
+      if (!m.line) return null;
+      const { angle, sag } = m.line;
+      if (angle < 110) return 'posture';
+      const text = sag > 0 ? 'Relève le bassin' : 'Baisse le bassin';
+      if (angle < 146 - slack) return text;
+      hint(angle < 157 ? text : null);
+      return null;
+    }
+    case 'wallsit': {
+      const { both: knee, seen } = m.of.knee;
+      if (standing) return 'posture';
+      if (Math.max(seen.L, seen.R) < 0.65) return null;
+      if (knee > 142) return 'posture';
+      if (knee > 125 + slack) return 'Descends un peu';
+      if (knee < 62 - slack) return 'Remonte un peu';
+      hint(knee > 114 ? 'Descends un peu' : knee < 72 ? 'Remonte un peu' : null);
+      return null;
+    }
+    case 'flat':
+      return standing || m.upright > 0.38 ? 'posture' : null;
+    case 'hang':
+      return m.of.hands.both > 0.12 ? null : 'posture';
+    default:
+      return null;
   }
-  if (profile.kind === 'wallsit') {
-    const knee = average(m, 'knee');
-    if (knee > 140 || m.lean > 50) return 'posture';
-    if (m.lean > 25 + slack) return 'Colle ton dos au mur';
-    if (knee > 110 + slack) return 'Descends un peu';
-    if (knee < 75 - slack) return 'Remonte un peu';
-  }
-  return null;
 }
