@@ -2,7 +2,7 @@ name: Build iOS IPA (unsigned)
 
 on:
   push:
-    branches: ['main', 'feature/ios-app-and-camera-coach']
+    branches: ['main']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -117,6 +117,22 @@ jobs:
           xcrun simctl io "$DEVICE" screenshot simulator.png
           # Fails if the app crashed in the meantime
           xcrun simctl spawn "$DEVICE" launchctl list | grep com.pulsefit.app
+
+      - name: Read the first screen
+        run: |
+          cat > read.swift <<'SWIFT'
+          import AppKit
+          import Vision
+          let image = NSImage(contentsOfFile: "simulator.png")!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+          let request = VNRecognizeTextRequest()
+          request.recognitionLanguages = ["fr-FR"]
+          try VNImageRequestHandler(cgImage: image).perform([request])
+          print((request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | "))
+          SWIFT
+          TEXT=$(swift read.swift)
+          echo "::notice title=Premier écran::$TEXT"
+          # A blank page would mean that the app started without its content
+          echo "$TEXT" | grep -qi "compte"
 
       - uses: actions/upload-artifact@v4
         if: always()

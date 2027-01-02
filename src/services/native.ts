@@ -96,7 +96,12 @@ export async function restoreMirror(storageKey: string): Promise<void> {
   if (localStorage.getItem(storageKey)) return;
   try {
     const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
-    const { data } = await Filesystem.readFile({ path: MIRROR, directory: Directory.Library, encoding: Encoding.UTF8 });
+    const answer = await Promise.race([
+      Filesystem.readFile({ path: MIRROR, directory: Directory.Library, encoding: Encoding.UTF8 }),
+      // The app must open even if iOS never answers
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+    const data = answer?.data;
     if (typeof data === 'string' && JSON.parse(data)?.profile) localStorage.setItem(storageKey, data);
   } catch {
     // First start: no copy yet
