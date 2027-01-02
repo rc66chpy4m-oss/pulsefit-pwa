@@ -69,6 +69,7 @@ export async function openPoseDetector(): Promise<PoseDetector> {
   let landmarker = await load();
   let replacing = false;
   let slow = 0;
+  let failure: unknown = null;
 
   const useProcessor = () => {
     delegate = 'CPU';
@@ -81,11 +82,14 @@ export async function openPoseDetector(): Promise<PoseDetector> {
         replacing = false;
         old.close();
       })
-      .catch(() => undefined);
+      .catch((error) => {
+        failure = error ?? new PoseUnavailableError('processor');
+      });
   };
 
   return {
     detect: (video, now) => {
+      if (failure) throw failure;
       if (replacing) return null;
       lastTime = Math.max(lastTime + 1, now);
       try {

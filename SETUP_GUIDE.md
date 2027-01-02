@@ -1,6 +1,6 @@
 # Guide de configuration rapide — PulseFit PWA
 
-Ce guide explique en 3 étapes simples comment activer GitHub Pages, la synchronisation Google Drive et le pont Apple Santé sur iPhone.
+Ce guide explique comment activer GitHub Pages, la synchronisation Google Drive et le pont Apple Santé sur iPhone, et comment installer l'application iOS (`.ipa`).
 
 ---
 
@@ -52,3 +52,37 @@ Sur ton iPhone, ouvre l'app **Raccourcis** et crée un raccourci nommé exacteme
 *(Optionnel — import inverse depuis Apple Santé vers PulseFit)* : crée un raccourci qui rassemble tes pas / FC repos / calories du jour en JSON et ouvre l'URL :
 `https://rc66chpy4m-oss.github.io/pulsefit-pwa/?healthImport={"date":"2026-12-31","steps":8500,"restingHeartRate":60,"activeCalories":390}`
 (ou colle simplement le JSON dans **Stats → Données Apple Santé → Importer / Coller**).
+
+---
+
+## 4. Installer l'application iOS (`PulseFit-unsigned.ipa`)
+
+Le fichier est compilé automatiquement sur un Mac de GitHub à chaque `push` sur `main` (workflow `.github/workflows/build-ios-ipa.yml`). Il n'est **pas signé** : un iPhone ne l'accepte qu'après signature.
+
+### Le télécharger
+
+- **Artifact** : onglet [Actions](https://github.com/rc66chpy4m-oss/pulsefit-pwa/actions/workflows/build-ios-ipa.yml) → dernier build vert → **Artifacts** → `PulseFit-unsigned-ipa`. Il faut être connecté à GitHub ; le fichier arrive dans un `.zip` à décompresser.
+- **Lien direct** (sans connexion, aussi depuis l'iPhone) : **Actions → Build iOS IPA → Run workflow**, coche **« Publier aussi une GitHub Release »**, puis ouvre [Releases](https://github.com/rc66chpy4m-oss/pulsefit-pwa/releases). Un tag `v1.1.0` poussé sur le dépôt fait la même chose.
+
+### Le signer et l'installer depuis Windows
+
+1. Installe [Sideloadly](https://sideloadly.io) (ou AltStore), et iTunes dans la version qu'il demande.
+2. Branche l'iPhone, glisse `PulseFit-unsigned.ipa` dans Sideloadly, indique ton identifiant Apple, puis **Start**.
+3. Sur l'iPhone : **Réglages → Général → VPN et gestion de l'appareil** → fais confiance à ton identifiant.
+4. Active **Réglages → Confidentialité et sécurité → Mode développeur** (iOS 16 et plus), puis redémarre.
+
+> Avec un compte Apple gratuit, la signature dure **7 jours** : resigne l'app avant la fin, **sans la supprimer**, pour garder tes données.
+
+### Ce qui change par rapport à la version Safari
+
+- **Données séparées** : l'app ne voit pas les données de la version Safari. Transfère-les une fois avec **Réglages → Exporter JSON** dans Safari, puis **Importer JSON** dans l'app.
+- **Google Drive indisponible** : Google bloque sa connexion dans les apps installées. Tes données sont enregistrées sur l'iPhone, avec une copie dans les fichiers de l'app. Sauvegarde-les de temps en temps avec **Exporter JSON**.
+- **Apple Santé** fonctionne comme avant avec le raccourci `LogSportSante`. Pour l'import inverse, ton raccourci doit ouvrir `pulsefit://?healthImport=…` au lieu de l'adresse web.
+
+---
+
+## 5. Coach caméra IA
+
+- Pendant une séance : **Compter avec la caméra IA** (ou **Chronométrer…** pour le gainage). Hors séance : **Aujourd'hui → Caméra libre** et **Objectif du jour**, ou **Stats → Test Max avec la caméra IA**.
+- Cale l'iPhone **debout**, à environ 2 m, avec tout le corps visible. De profil pour les pompes, les dips et la planche ; de profil ou de trois quarts pour les squats ; de face pour les tractions.
+- L'analyse se fait entièrement sur l'appareil : aucune image n'est enregistrée ni envoyée. Dans la version web, le modèle (environ 16 Mo) se télécharge à la première utilisation puis marche hors-ligne ; l'app iOS le contient déjà.
